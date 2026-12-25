@@ -1,0 +1,73 @@
+# Echodive settings. Restart the app after editing this file.
+# The menu and "echodive use NAME" write your choice of brain here for you.
+
+brain = "local"      # who drives, step by step: any [brains.NAME] below
+deep  = ""           # who gives advice when the driver is stuck, e.g. "claude". Empty = nobody
+mode  = "practice"   # "practice" shows the next moves, "act" really does them
+ask   = "risky"      # "risky" asks before risky moves, "always" asks before every move
+
+see     = true       # look at the window as a picture too. macOS asks you for Screen Recording first
+halo    = true       # show the cursor of Echodive, which goes to each button before it is pressed
+button  = true       # a round button on your screen: click it and talk, click it again to stop
+pill    = true       # show what is happening at the top of the screen
+talk    = "answers"  # "answers" says out loud what you asked to know, and its own questions. "everything", or "never"
+journal = true       # keep a local list of past dives
+
+max_steps   = 25     # the air tank: a dive ends when either one runs out
+max_seconds = 180
+
+whisper  = "mlx-community/whisper-large-v3-turbo"  # turns your voice into text, on this Mac
+language = "auto"    # the one you speak. "auto" knows them all and prefers those of your Mac. Or "fr", "en"...
+
+[brains.local]       # uses llama.cpp, LM Studio, Ollama, vLLM or Unsloth when one is open
+kind  = "openai"
+url   = "auto"       # nothing open? Echodive starts a model file from this Mac by itself
+model = "auto"       # prefers a model with "qwen" in its name
+file  = "auto"       # or a part of a file name, or a full path to a .gguf file
+eyes  = "auto"       # the file that looks at your windows when the one above only reads text. "" = none
+
+[brains.claude]      # your Claude Code login. Screen text goes to Anthropic
+kind   = "claude"
+model  = "sonnet"    # quick enough to follow you. "opus" thinks better and is slower
+effort = "low"       # one move needs little thinking
+
+[brains.codex]       # your Codex login. Screen text goes to OpenAI
+kind   = "codex"
+model  = ""
+effort = "low"       # one move needs little thinking
+
+# Services that need a key: choose one in the menu and paste it, or run: echodive key deepseek
+# Screen text goes to the company you choose. "extra" is added to each request; here it
+# switches off the long thinking phase, so the first move comes sooner.
+[brains.deepseek]
+kind  = "openai"
+url   = "https://api.deepseek.com"
+model = "deepseek-flash"
+extra = { thinking = { type = "disabled" } }
+
+[brains.glm]         # Z.ai. Newer GLM models always think first, which is slower
+kind  = "openai"
+url   = "https://api.z.ai/api/paas/v4"
+model = "glm-5.2"
+extra = { thinking = { type = "disabled" } }
+
+[brains.qwen-cloud]  # Alibaba Cloud, for a Qwen too big for your Mac. Your own Qwen is "local"
+kind  = "openai"
+url   = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+model = "qwen3.8-flash"
+extra = { enable_thinking = false }
+
+[brains.openrouter]  # one key for hundreds of models: echodive use openrouter MODEL
+kind  = "openai"
+url   = "https://openrouter.ai/api/v1"
+model = "~deepseek/deepseek-flash-latest"
+extra = { reasoning = { enabled = false } }
+
+# Any other OpenAI-compatible service or server works the same way. Two settings for models that look at pictures:
+# sees = false       # never send it one. Else it gets one, and only text from then on when it refuses it
+# grid = 1000        # for a model that counts places from 0 to 1000 instead of in pixels
+
+# Any other agent or script that reads a prompt on stdin and prints its answer.
+# [brains.mine]
+# kind    = "command"
+# command = ["/full/path/to/my-agent", "--some-flag"]

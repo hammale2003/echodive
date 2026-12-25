@@ -1,0 +1,138 @@
+# Sentences that need no model, so they are done at once. Nothing depends on this file: a sentence that is not here
+# goes to the model, which understands it in any language, in 0.2 seconds on this Mac or in about one in the cloud.
+# Echodive adds your own ways of saying it, and the sites that you use, to ~/.echodive/habits.jsonl.
+
+# {app}: an app on this Mac or a site from the list below. {name}, {onto}: something in the window, by its name.
+# {words}: any words. {address}: such as example.com. {keys}: such as cmd+t. A line only counts when that exists.
+[say]
+"open {app}" = [
+  "open {app}", "launch {app}", "start {app}", "go to {app}", "switch to {app}", "take me to {app}", "show me {app}",
+  "ouvre {app}", "ouvrez {app}", "ouvrir {app}", "ouvre-moi {app}", "lance {app}", "lancer {app}", "va sur {app}",
+  "va dans {app}", "vas sur {app}", "vas dans {app}", "passe sur {app}", "passe à {app}",
+  "abre {app}", "öffne {app}", "apri {app}", "abra {app}", "افتح {app}",
+]
+"open {address}" = [
+  "open {address}", "go to {address}", "visit {address}", "ouvre {address}", "va sur {address}", "abre {address}",
+]
+"search {words}" = [
+  "search for {words} on {site}", "search {site} for {words}", "look up {words} on {site}", "find {words} on {site}",
+  "cherche {words} sur {site}", "cherche sur {site} {words}", "recherche {words} sur {site}", "trouve {words} sur {site}",
+  "search for {words}", "look up {words}", "cherche {words}", "recherche {words}",
+]
+"click {name}" = [
+  "click {name}", "click on {name}", "press {name}", "tap {name}", "select {name}", "choose {name}", "open {name}",
+  "clique sur {name}", "cliquer sur {name}", "appuie sur {name}", "sélectionne {name}", "choisis {name}", "ouvre {name}",
+]
+"double {name}" = ["double click {name}", "double click on {name}", "double-clique sur {name}"]
+"right {name}" = ["right click {name}", "right click on {name}", "clic droit sur {name}", "fais un clic droit sur {name}"]
+"drag {name}" = [
+  "drag {name} to {onto}", "drag {name} into {onto}", "drag {name} onto {onto}", "move {name} to {onto}",
+  "glisse {name} dans {onto}", "glisse {name} sur {onto}", "déplace {name} dans {onto}", "déplace {name} vers {onto}",
+]
+"scroll down" = ["scroll down", "go down", "descends", "descend"]
+"scroll up" = ["scroll up", "go up", "remonte"]
+"press {keys}" = ["press {keys}"]
+# Said first or last, the place where it happens. That app is opened before a model reads the rest.
+"in {app}" = ["{words} in {app}", "in {app} {words}", "{words} dans {app}", "dans {app} {words}"]
+# With hands-free listening, these switch the microphone off.
+"quiet" = [
+  "stop listening", "switch off the microphone", "switch off your microphone", "switch off the voice", "switch off the mic",
+  "arrête d'écouter", "arrête de m'écouter", "coupe le micro", "coupe ton micro", "coupe le microphone",
+]
+
+# "Open YouTube" is not an app. Only these addresses and those that you used are opened by name, never one that a small
+# model made up.
+[sites]
+"YouTube" = "https://www.youtube.com"
+"Google" = "https://www.google.com"
+"Gmail" = "https://gmail.com"
+"Wikipedia" = "https://www.wikipedia.org"
+"Wikipédia" = "https://fr.wikipedia.org"
+"Google Maps" = "https://maps.google.com"
+"Google Drive" = "https://drive.google.com"
+"Google Docs" = "https://docs.google.com"
+"Google Sheets" = "https://sheets.google.com"
+"Google Calendar" = "https://calendar.google.com"
+"Google Agenda" = "https://calendar.google.com"
+"Google Translate" = "https://translate.google.com"
+"Google Traduction" = "https://translate.google.com"
+"ChatGPT" = "https://chatgpt.com"
+"Claude" = "https://claude.ai"
+"GitHub" = "https://github.com"
+"LinkedIn" = "https://www.linkedin.com"
+"Facebook" = "https://www.facebook.com"
+"Instagram" = "https://www.instagram.com"
+"Twitter" = "https://twitter.com"
+"Reddit" = "https://www.reddit.com"
+"TikTok" = "https://www.tiktok.com"
+"Twitch" = "https://www.twitch.tv"
+"Netflix" = "https://www.netflix.com"
+"Amazon" = "https://www.amazon.com"
+"Spotify" = "https://open.spotify.com"
+"Notion" = "https://www.notion.so"
+"Figma" = "https://www.figma.com"
+
+# Where a search can start with your words already in the address. {host}: the one that you are on.
+[searches]
+"youtube.com" = "https://www.youtube.com/results?search_query={words}"
+"maps.google.com" = "https://www.google.com/maps/search/{words}"
+"google.com/maps" = "https://www.google.com/maps/search/{words}"
+"google.com" = "https://www.google.com/search?q={words}"
+"wikipedia.org" = "https://{host}/w/index.php?search={words}"
+
+[names]  # what people say for an app
+"vs code" = "Visual Studio Code"
+"vscode" = "Visual Studio Code"
+"chrome" = "Google Chrome"
+"word" = "Microsoft Word"
+"excel" = "Microsoft Excel"
+"settings" = "System Settings"
+
+[words]
+# Around a name, and no part of it: "the Mail app", "le bouton Envoyer".
+small = ["the", "my", "a", "le", "la", "les", "l", "mon", "ma", "mes", "un", "une", "app", "application", "appli"]
+kinds = [
+  "button", "link", "tab", "file", "folder", "menu", "row", "note", "item",
+  "bouton", "lien", "onglet", "fichier", "dossier", "ligne", "élément",
+]
+# Between two things to do: "open Chrome and then YouTube".
+between = [
+  "and then", "then", "and", "after that", "also", "et puis", "puis", "et ensuite", "ensuite", "et après", "et", "aussi",
+  "y luego", "luego", "y", "und dann", "dann", "und", "e poi", "poi", "e", "ثم",
+]
+# A sentence that stops here goes on: a longer silence is waited for.
+unfinished = [
+  "and", "then", "to", "the", "a", "an", "for", "on", "in", "with", "that", "of", "my", "or", "write", "type", "say",
+  "search", "open", "click", "et", "puis", "de", "du", "des", "d", "le", "la", "les", "un", "une", "sur", "dans", "pour",
+  "que", "qu", "avec", "au", "aux", "mon", "ma", "mes", "ou", "écris", "cherche", "ouvre", "clique",
+]
+# Said to be polite: before an order, after it, and after it when there is a comma. "Tell him thanks" is a message.
+polite = [
+  "hey", "ok", "okay", "alors", "bon", "donc", "maintenant", "now", "so", "just", "juste", "please", "s'il te plaît",
+  "s'il vous plaît", "can you", "could you", "would you", "i want you to", "i'd like you to", "i would like you to",
+  "tu peux", "tu pourrais", "peux-tu", "pourrais-tu", "est-ce que tu peux", "est-ce que tu pourrais", "je veux que tu",
+  "je voudrais que tu", "il faut que tu", "j'aimerais que tu", "echodive", "echo dive",
+]
+please = ["please", "s'il te plaît", "s'il vous plaît", "stp"]
+thanks = ["merci", "thanks", "thank you"]
+# How a field to search in is called, where the app does not tell macOS that it is one.
+search = [
+  "search", "find", "filter", "rechercher", "recherche", "chercher", "trouver", "filtrer", "buscar", "busca", "filtrar",
+  "suche", "suchen", "finden", "filtern", "cerca", "cercare", "trova", "pesquisar", "zoeken", "بحث", "ابحث",
+]
+# What Whisper writes for a noise or for silence.
+noise = [
+  "you", "bye", "thank you", "thank you very much", "thanks for watching", "thank you for watching", "merci", "au revoir",
+  "merci d'avoir regardé cette vidéo", "sous-titrage ST' 501", "sous-titres réalisés par la communauté d'Amara.org",
+  "sous-titres réalisés para la communauté d'Amara.org",
+]
+# Without a model on this Mac, hands-free listening only takes a sentence for an order when it starts like this.
+orders = [
+  "open", "launch", "start", "close", "quit", "go", "switch", "click", "press", "tap", "select", "choose", "create",
+  "make", "add", "write", "type", "tell", "reply", "answer", "search", "find", "turn", "set", "put", "play", "pause",
+  "skip", "mute", "copy", "paste", "delete", "remove", "rename", "save", "send", "scroll", "show", "download", "print",
+  "ouvre", "ouvrir", "lance", "ferme", "quitte", "va", "vas", "retourne", "reviens", "clique", "appuie", "choisis",
+  "sélectionne", "crée", "fais", "ajoute", "écris", "tape", "note", "dis", "réponds", "cherche", "recherche", "trouve",
+  "active", "désactive", "allume", "éteins", "mets", "joue", "passe", "saute", "coupe", "copie", "colle", "supprime",
+  "efface", "enlève", "renomme", "enregistre", "envoie", "montre", "affiche", "télécharge", "imprime", "descends", "remonte",
+]

@@ -1,0 +1,50 @@
+import contextlib
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+os.environ["ECHODIVE_HOME"] = tempfile.mkdtemp()  # never touch the real logbook
+sys.path.insert(0, str(Path(__file__).parent))
+
+import fake_voice  # noqa: E402
+import pytest  # noqa: E402
+
+from echodive.config import defaults  # noqa: E402
+from echodive.core.diver import Diver  # noqa: E402
+from echodive.core.logbook import Logbook  # noqa: E402
+from echodive.sim import PretendMac, ScriptedBrain  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def nobody_waits(monkeypatch):
+    """The pretend Mac answers at once."""
+    monkeypatch.setattr("echodive.core.diver.USUAL", 0.02)
+    monkeypatch.setattr("echodive.core.diver.GROWS", 0.05)
+    monkeypatch.setattr("echodive.core.diver.ANSWERS", {})
+    monkeypatch.setattr("echodive.core.diver.STILL", 0.05)
+    monkeypatch.setattr("echodive.core.diver.APPEARS", 0.2)
+
+
+@pytest.fixture(autouse=True)
+def silent(monkeypatch):
+    """No test makes a sound."""
+    with contextlib.suppress(ImportError):
+        from echodive.mac import speech
+
+        monkeypatch.setattr(speech, "_classes", fake_voice.classes)
+
+
+@pytest.fixture
+def diver(tmp_path):
+    def make(brain, mac=None, deep=None, **settings):
+        if isinstance(brain, list):
+            brain = ScriptedBrain(brain)
+        # codex: a brain that may answer with several moves. Tests of local models say driver="local".
+        cfg = defaults() | {"mode": "act", "brain": settings.pop("driver", "codex")} | settings
+        d = Diver(cfg, mac or PretendMac(), Logbook(tmp_path), lambda c, n: deep if n == "claude" else brain)
+        d.switch(True)
+        d.brain = brain
+        return d
+
+    return make

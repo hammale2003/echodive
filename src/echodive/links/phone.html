@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#e9ecf1">
+<title>Echodive</title>
+<link rel="preload" href="/saira.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: Saira; src: url(/saira.woff2) format("woff2"); font-weight: 100 900; font-stretch: 50% 125%; }
+:root { color-scheme: light; --body: #e9ecf1; --ink: #11173a; --edge: #bcc3d0; --act: #ff6b2c; --on-act: #1c0a02;
+  --surface: #c9dcff; --alert: #ff8a4c; }
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html { height: 100%; -webkit-text-size-adjust: 100%; }
+body { height: 100dvh; min-height: 520px; max-width: 460px; margin: auto; display: flex; flex-direction: column;
+  background: var(--body); color: var(--ink); font: 500 18px/1.4 Saira, system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  padding: calc(6px + env(safe-area-inset-top)) 16px calc(14px + env(safe-area-inset-bottom)); }
+button, textarea { font: inherit; color: inherit; border: 0; border-radius: 0; background: none; padding: 0; touch-action: manipulation; }
+:focus-visible { outline: 4px solid var(--act); outline-offset: 3px; }
+header { height: 48px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 0 8px; }
+header strong { font-size: 20px; font-weight: 800; font-stretch: 88%; }
+header button { min-height: 44px; font-size: 16px; font-weight: 600; }
+
+#screen { flex: 1; min-height: 0; display: flex; overflow: hidden; border: 5px solid var(--ink); border-radius: 34px;
+  background: var(--surface); color: var(--ink); transition: background-color .5s ease-out; }
+#screen.d0, #screen.d1, #screen.d2, #screen.d3 { color: #fff; }
+.d0 { background: #2a4fe0 !important; } .d1 { background: #1f3cbd !important; }
+.d2 { background: #162c94 !important; } .d3 { background: #0e1d68 !important; }
+#screen.alert { background: var(--alert); }
+#gauge { width: 20px; flex: none; margin: 26px 0; background: repeating-linear-gradient(currentColor 0 3px, transparent 3px 24.5px); }
+#inside { flex: 1; min-width: 0; padding: 22px 20px 20px 26px; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; }
+#top { display: flex; justify-content: space-between; gap: 12px; font-size: 17px; font-weight: 600; flex: none; }
+#label { margin-top: 10px; white-space: pre-line; }
+#place { font-variant-numeric: tabular-nums; white-space: nowrap; }
+h1 { margin-top: 14px; font-size: 60px; line-height: 1.02; font-weight: 800; font-stretch: 68%; letter-spacing: -.01em;
+  overflow-wrap: anywhere; text-wrap: balance; }
+h1.big { font-size: 78px; line-height: .92; } h1.mid { font-size: 44px; line-height: 1.06; } h1.small { font-size: 32px; line-height: 1.12; }
+h1 button { text-align: left; background: var(--ink); color: var(--surface); padding: 0 .16em .04em; margin-bottom: .1em;
+  border-radius: 8px; letter-spacing: inherit; line-height: 1.08; }
+#body { margin-top: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#body b { display: block; font-size: 30px; line-height: 1.18; font-weight: 700; font-stretch: 78%; }
+#foot { margin-top: auto; padding-top: 18px; white-space: pre-line; overflow-wrap: anywhere; }
+#tile { align-self: flex-start; margin-top: 8px; padding: 3px 14px 6px; border-radius: 8px; background: var(--ink); color: var(--surface);
+  font-size: 30px; line-height: 1.2; font-weight: 700; font-stretch: 78%; overflow-wrap: anywhere; }
+#fresh { align-self: flex-start; min-height: 46px; margin-top: 4px; font-size: 19px; font-weight: 700; text-decoration: underline;
+  text-decoration-thickness: 3px; text-underline-offset: 5px; }
+textarea { flex: 1; min-height: 90px; width: 100%; margin-top: 12px; resize: none; border-bottom: 5px solid var(--ink);
+  font-size: 44px; line-height: 1.1; font-weight: 800; font-stretch: 68%; }
+textarea:focus-visible { outline: 0; border-bottom-color: var(--on-act); box-shadow: 0 5px 0 var(--act); }
+ol { list-style: none; padding: 0; margin-top: 12px; flex: 1; display: flex; flex-direction: column; justify-content: space-around; gap: 10px; }
+li { display: flex; align-items: center; gap: 12px; margin-left: -20px; font-size: 26px; line-height: 1.05; font-weight: 600; font-stretch: 72%; }
+li span { min-width: 0; overflow-wrap: anywhere; }
+li svg { width: 22px; height: 30px; flex: none; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: square; }
+li.now { font-size: 62px; line-height: .95; font-weight: 800; } li.now.long { font-size: 40px; }
+li.now svg { fill: currentColor; stroke: none; }
+
+#keys { flex: none; height: 176px; padding-top: 14px; display: flex; justify-content: space-between; align-items: center; }
+.key { width: 88px; height: 88px; border-radius: 26px; background: #fff; box-shadow: 0 6px 0 var(--edge); font-size: 19px; font-weight: 700; font-stretch: 88%; }
+.key:active { transform: translateY(4px); box-shadow: 0 2px 0 var(--edge); }
+.key[hidden] { display: block !important; visibility: hidden; }
+#main { position: relative; width: 152px; height: 152px; border-radius: 50%; background: var(--act); color: var(--on-act); padding: 0 20px;
+  font-size: 34px; line-height: 1.05; font-weight: 800; font-stretch: 80%; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#main.words { font-size: 25px; }
+#main:active { filter: brightness(.94); }
+#main:focus-visible { outline-color: var(--ink); }
+#main svg { position: absolute; inset: 0; transform: rotate(-90deg); fill: none; stroke: currentColor; stroke-width: 6; }
+@media (max-height: 700px) {
+  h1.big { font-size: 58px; } h1 { font-size: 48px; } li.now { font-size: 46px; } ol { gap: 4px; }
+  #keys { height: 138px; } #main { width: 122px; height: 122px; font-size: 28px; } #main.words { font-size: 21px; }
+  .key { width: 78px; height: 78px; }
+}
+@media (prefers-reduced-motion: reduce) { #screen { transition: none; } }
+</style>
+</head>
+<body>
+<header><strong translate="no">Echodive</strong><button id="off" type="button" hidden>Switch off</button></header>
+<main id="screen">
+  <div id="gauge" aria-hidden="true"></div>
+  <div id="inside">
+    <div id="top"><span id="where" role="status">Connecting…</span><span id="place"></span></div>
+    <h1 id="title"></h1>
+    <label id="label" for="words" hidden></label>
+    <textarea id="words" name="words" autocomplete="off" enterkeyhint="send" hidden></textarea>
+    <ol id="steps" hidden></ol>
+    <div id="body" hidden></div>
+    <div id="foot"></div>
+    <div id="tile" hidden></div>
+    <button id="fresh" type="button" hidden>Ask something new</button>
+  </div>
+</main>
+<div id="keys">
+  <button id="left" class="key" type="button" hidden></button>
+  <button id="main" type="button" hidden><svg viewBox="0 0 152 152" aria-hidden="true"><circle id="ring" cx="76" cy="76" r="67" stroke-dasharray="0 421"/></svg><span id="mainword"></span></button>
+  <button id="right" class="key" type="button" hidden></button>
+</div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id), secret = location.hash.slice(1), bytes = s => new TextEncoder().encode(s);
+
+// Browsers only offer their own crypto on https, so this page brings a small SHA-256.
+const K = [], H0 = [];
+for (let n = 2; K.length < 64; n++) {
+  let prime = true;
+  for (let i = 2; i * i <= n; i++) if (n % i === 0) { prime = false; break; }
+  if (!prime) continue;
+  const part = x => ((x - Math.floor(x)) * 4294967296) | 0;
+  if (H0.length < 8) H0.push(part(Math.sqrt(n)));
+  K.push(part(Math.cbrt(n)));
+}
+function sha256(data) {
+  const size = ((data.length + 72) >> 6) << 6, m = new Uint8Array(size), v = new DataView(m.buffer);
+  m.set(data); m[data.length] = 128;
+  v.setUint32(size - 8, Math.floor(data.length / 536870912)); v.setUint32(size - 4, data.length << 3);
+  const h = H0.slice(), w = new Int32Array(64), r = (x, n) => (x >>> n) | (x << (32 - n));
+  for (let o = 0; o < size; o += 64) {
+    for (let i = 0; i < 64; i++) {
+      if (i < 16) { w[i] = v.getInt32(o + i * 4); continue; }
+      const a = w[i - 15], b = w[i - 2];
+      w[i] = w[i - 16] + (r(a, 7) ^ r(a, 18) ^ (a >>> 3)) + w[i - 7] + (r(b, 17) ^ r(b, 19) ^ (b >>> 10));
+    }
+    let [a, b, c, d, e, f, g, k] = h;
+    for (let i = 0; i < 64; i++) {
+      const t = (k + (r(e, 6) ^ r(e, 11) ^ r(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0;
+      const u = ((r(a, 2) ^ r(a, 13) ^ r(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      k = g; g = f; f = e; e = (d + t) | 0; d = c; c = b; b = a; a = (t + u) | 0;
+    }
+    [a, b, c, d, e, f, g, k].forEach((x, i) => { h[i] = (h[i] + x) | 0; });
+  }
+  const out = new Uint8Array(32), ov = new DataView(out.buffer);
+  h.forEach((x, i) => ov.setInt32(i * 4, x));
+  return out;
+}
+function hmac(key, text) {
+  let k = bytes(key); if (k.length > 64) k = sha256(k);
+  const mix = (pad, data) => { const x = new Uint8Array(64 + data.length).fill(pad, 0, 64);
+    k.forEach((b, i) => { x[i] ^= b; }); x.set(data, 64); return sha256(x); };
+  return Array.from(mix(0x5c, mix(0x36, bytes(text))), b => b.toString(16).padStart(2, "0")).join("");
+}
+
+let skew = null, lost = 0;
+async function call(message) {
+  if (skew === null) skew = Number(await (await fetch("/time")).text()) - Date.now();
+  const body = JSON.stringify(message), time = String(Math.round(Date.now() + skew));
+  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+  const answer = await fetch("/do", { method: "POST", body,
+    headers: { "X-Time": time, "X-Nonce": nonce, "X-Sign": hmac(secret, `${time}\n${nonce}\n${body}`) } });
+  if (answer.status === 403) { skew = null; throw new Error("refused"); }
+  if (!answer.ok) throw new Error("failed");
+  return answer.json();
+}
+
+// The Mac's state, and what this phone is doing with it
+let mac = null, seen = null, view = "ask", item = 0, part = -1, sent = "", drawn = "";
+const edits = {};  // your changes to the words of a lesson, by its text
+const plainText = parts => parts.map(p => p[0]).join("");
+const current = () => {
+  const parts = mac.memory[item] || [], mine = edits[plainText(parts)] || {};
+  return parts.map(([words, open], i) => [mine[i] ?? words, open]);
+};
+
+async function act(message) {
+  try { take(await call(message)); return true; }
+  catch (e) {
+    if (e.message === "refused") problem("This code no longer works", "Choose the phone remote again on your Mac and scan the new code.");
+    else if (++lost > 2) problem("Your Mac is not answering", "Check that it is awake and on the same Wi-Fi.");
+    return false;
+  }
+}
+function take(state) {
+  lost = 0;
+  if (seen === null) seen = state.dives;
+  if (state.dives !== seen) { seen = state.dives; view = "proof"; }
+  if (state.question && state.question.id !== mac?.question?.id && navigator.vibrate) navigator.vibrate(80);
+  mac = state;
+  item = Math.min(item, Math.max(0, mac.memory.length - 1));
+  draw();
+}
+
+// One screen at a time. Each one says what is shown and what the three buttons do.
+const blank = { depth: "", where: "", place: "", title: "", size: "", label: "", steps: null, body: null, foot: "", tile: "",
+  fresh: false, left: null, main: null, right: null, hold: false };
+function screen() {
+  const q = mac.question;
+  if (!mac.on) return { where: "Switched off", title: "Switch it on at your Mac", size: "big", foot: "The phone can switch Echodive off, but not on." };
+  if (q && q.kind === "text") return { depth: "alert", where: "Your Mac asks", label: q.text, left: ["Stop", () => act({ do: "stop" })],
+    main: ["Answer", () => { const answer = $("words").value.trim(); if (answer) act({ do: "answer", id: q.id, answer }); else $("words").focus(); }] };
+  if (q) {
+    const [first, ...rest] = q.text.split("\n\n"), say = answer => () => act({ do: "answer", id: q.id, answer });
+    const written = q.written || [];
+    return { depth: "alert", where: q.app ? `Waiting for you, in ${q.app}` : "Waiting for you", title: q.what ? q.what + "?" : first,
+      size: "fit", body: q.what ? (written.length ? ["It says", written] : null) : ["", rest], foot: q.why ? `It asks because ${q.why}.` : "",
+      left: ["No", say(false)], main: ["Hold to allow", say(true)], hold: true };
+  }
+  if (mac.busy && view === "note") return { where: "This dive goes on", label: "What should change?", left: ["Back", () => go("ask")],
+    main: ["Add note", () => { const text = $("words").value.trim(); if (text) act({ do: "tell", text }).then(ok => ok && go("ask")); }] };
+  if (mac.busy) {
+    const now = mac.ahead[0] || mac.status, done = mac.done.slice(-2), next = mac.ahead.slice(1, 3), total = mac.done.length + mac.ahead.length;
+    return { depth: "d" + Math.min(mac.done.length, 3), where: mac.ahead.length ? `Step ${mac.done.length + 1} of ${total}` : `Step ${mac.done.length + 1}`,
+      steps: [done, now[0].toUpperCase() + now.slice(1), next], main: ["Stop", () => act({ do: "stop" })],
+      right: ["Note", () => { $("words").value = ""; go("note"); }] };
+  }
+  if (view === "proof") {
+    const [first, ...rest] = mac.result.split("\n");
+    if (first.startsWith("Practice mode")) return { where: "Practice mode", title: "Nothing was touched", size: "fit",
+      body: ["For real, it would", rest.map(line => line.replace(/^would do: /, "").replace(/^(\w+) \d+(.*?) \((.+?)\)/, "$1 $3$2"))],
+      foot: "Turn practice mode off in the menu on your Mac.", main: ["New dive", () => go("ask")] };
+    return { where: "Back at the surface", title: first, size: "fit", body: rest.length ? ["", [rest.join("\n")]] : null,
+      foot: mac.proof ? "New on your Mac’s screen" : "", tile: mac.proof,
+      left: sent ? ["Again", () => dive(sent)] : null, main: ["New dive", () => go("ask")] };
+  }
+  const practice = mac.mode !== "act", surface = practice ? "Practice mode" : "At the surface";
+  if (view === "word") return { where: surface, label: `Change “${current()[part][0]}” to`, left: ["Back", () => go("ask")],
+    main: ["Change", () => { const text = $("words").value.trim(), key = plainText(mac.memory[item]);
+      if (text) (edits[key] ||= {})[part] = text; go("ask"); }] };
+  if (view === "new" || !mac.memory.length) return { where: surface, label: "What should your Mac do?",
+    left: mac.memory.length ? ["Back", () => go("ask")] : null,
+    main: ["Dive", () => { const text = $("words").value.trim(); if (text) dive(text); else $("words").focus(); }] };
+  const parts = current(), many = mac.memory.length > 1;
+  return { where: surface, place: many ? `${item + 1} of ${mac.memory.length}` : "", title: parts, size: "fit", fresh: true,
+    foot: practice ? "It shows its moves and touches nothing." : parts.some(p => p[1]) ? "Tap a dark word to change it." : "",
+    left: many ? ["Back", () => turn(-1)] : null, main: ["Dive", () => dive(plainText(parts))], right: many ? ["Next", () => turn(1)] : null };
+}
+function go(to) { view = to; draw(); if (!$("words").hidden) $("words").focus(); }
+function turn(by) { item = (item + by + mac.memory.length) % mac.memory.length; draw(); }
+async function dive(text) {
+  sent = text; view = "ask";
+  if (await act({ do: "tell", text })) { $("words").value = ""; setTimeout(() => act({ do: "state" }), 120); }
+}
+
+const make = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
+const PATHS = { done: "M3 15L9 21L19 8", now: "M20 3V27L2 15Z", next: "M3 15H15" };
+function step(kind, name) {
+  const li = document.createElement("li"), svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS(svg.namespaceURI, "path");
+  li.className = kind + (name.length > 13 ? " long" : ""); if (kind === "now") li.setAttribute("aria-current", "step");
+  svg.setAttribute("viewBox", "0 0 22 30"); svg.setAttribute("aria-hidden", "true"); path.setAttribute("d", PATHS[kind]);
+  svg.append(path); li.append(svg, make("span", name)); return li;
+}
+let keys = {};
+function draw() {
+  const s = { ...blank, ...screen() };
+  keys = { left: s.left?.[1], main: s.main?.[1], right: s.right?.[1], hold: s.hold };
+  const same = JSON.stringify(s);
+  if (same === drawn) return;  // nothing new to see, so leave focus and scrolling alone
+  if (s.hold !== holding.armed || s.title !== holding.title) release();
+  holding.armed = s.hold; holding.title = s.title; drawn = same;
+  $("screen").className = s.depth;
+  $("where").textContent = s.where; $("place").textContent = s.place;
+  const parts = (typeof s.title === "string" ? [[s.title, false]] : s.title).map(([words, open], i) =>
+    [i ? words : words.charAt(0).toUpperCase() + words.slice(1), open]), length = plainText(parts).length;
+  $("title").hidden = !length;
+  $("title").className = s.size === "fit" ? (length > 90 ? "small" : length > 38 ? "mid" : length < 22 ? "big" : "") : s.size;
+  $("title").replaceChildren(...parts.map(([words, open], i) => {
+    const e = make(open ? "button" : "span", words);
+    if (open) { e.type = "button"; e.setAttribute("aria-label", `Change ${words}`);
+      e.onclick = () => { part = i; $("words").value = words; go("word"); $("words").select(); }; }
+    return e;
+  }));
+  if ($("label").textContent !== s.label && s.depth === "alert") $("words").value = "";
+  $("label").textContent = s.label; $("label").hidden = $("words").hidden = !s.label;
+  $("steps").hidden = !s.steps;
+  if (s.steps) $("steps").replaceChildren(...s.steps[0].map(n => step("done", n)), step("now", s.steps[1]), ...s.steps[2].map(n => step("next", n)));
+  $("body").hidden = !s.body;
+  if (s.body) $("body").replaceChildren(s.body[0], ...s.body[1].map(t => make(s.body[0] ? "b" : "span", t)));
+  $("foot").textContent = s.foot; $("tile").textContent = s.tile; $("tile").hidden = !s.tile; $("fresh").hidden = !s.fresh;
+  for (const id of ["left", "right"]) { $(id).hidden = !s[id]; $(id).textContent = s[id]?.[0] || ""; }
+  $("main").hidden = !s.main; $("mainword").textContent = s.main?.[0] || ""; $("main").classList.toggle("words", (s.main?.[0] || "").length > 6);
+  $("off").hidden = !mac?.on;
+}
+function problem(title, foot) {
+  mac = null; drawn = ""; release();
+  $("screen").className = ""; $("where").textContent = "Not connected"; $("place").textContent = ""; $("title").hidden = false;
+  $("title").className = "big"; $("title").textContent = title; $("foot").textContent = foot;
+  for (const id of ["label", "words", "steps", "body", "tile", "fresh", "left", "main", "right", "off"]) $(id).hidden = true;
+}
+
+// A risky move needs a deliberate hold, so a pocket or a stray tap cannot approve it.
+const HOLD = 900, holding = { timer: null, since: 0, armed: false, title: "" };
+function release() { clearInterval(holding.timer); holding.timer = null; $("ring").setAttribute("stroke-dasharray", "0 421"); }
+// Buttons change their job while a finger is on them. A tap only counts when the job is still the same,
+// so letting go after "Hold to allow" can never press the "Stop" that took its place.
+const touched = {}, word = id => (id === "main" ? $("mainword") : $(id)).textContent;
+for (const id of ["left", "main", "right"]) $(id).addEventListener("pointerdown", () => { touched[id] = word(id); });
+const meant = (id, e) => e.detail === 0 || touched[id] === word(id);
+$("main").onpointerdown = e => {
+  if (!keys.hold || e.button) return;
+  release(); holding.since = performance.now();
+  holding.timer = setInterval(() => {
+    const share = Math.min(1, (performance.now() - holding.since) / HOLD);
+    $("ring").setAttribute("stroke-dasharray", `${share * 421} 421`);
+    if (share === 1) { const yes = keys.main; release(); yes?.(); }
+  }, 30);
+};
+for (const end of ["pointerup", "pointerleave", "pointercancel"]) $("main").addEventListener(end, release);
+$("main").oncontextmenu = e => e.preventDefault();
+$("main").onclick = e => {
+  if (!meant("main", e)) return;
+  if (!keys.hold || e.detail === 0) keys.main?.();  // detail 0: a keyboard or a screen reader, already deliberate
+  else $("foot").textContent = "Keep holding the round button until the ring is full.";
+};
+$("words").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); keys.main?.(); } };
+$("left").onclick = e => { if (meant("left", e)) keys.left?.(); };
+$("right").onclick = e => { if (meant("right", e)) keys.right?.(); };
+$("fresh").onclick = () => { $("words").value = ""; go("new"); };
+let sure = null;
+$("off").onclick = () => {  // the phone cannot switch it on again, so ask once more
+  clearTimeout(sure);
+  if ($("off").textContent === "Switch off") { $("off").textContent = "Really switch off?"; sure = setTimeout(() => { $("off").textContent = "Switch off"; }, 3000); }
+  else { $("off").textContent = "Switch off"; act({ do: "off" }); }
+};
+(async function loop() {
+  if (!document.hidden) await act({ do: "state" });
+  setTimeout(loop, 600);
+})();
+</script>
+</body>
+</html>
