@@ -143,6 +143,10 @@ class Meaning:
         """May the button for this come by itself, such as the one that skips an advert?"""
         return self._yes(prompts.LATER, prompts.said_so(_sentence(said)), prompts.AT_LATER) > 0.5
 
+    def quits(self, said):
+        """An app is named. Has all of it to end? Not for "close the chat in WhatsApp"."""
+        return self._yes(prompts.QUITS, prompts.said_so(_sentence(said)), None) > 0.5
+
     def asks(self, said):
         """Do you want to hear something, or to have it done?"""
         return self._yes(prompts.TELL, prompts.said_so(_sentence(said)), prompts.AT_TELL) > 0.5

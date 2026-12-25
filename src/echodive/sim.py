@@ -373,6 +373,7 @@ class ScriptedBrain:
         self.sought = {}  # what you say: the words to look for, when it is not on the screen
         self.whom = {}  # what you say: for whom that text is
         self.sends = set()  # what you say, when the text has to go out at once
+        self.quits = set()  # what you say, when the whole app that you name has to end
         self.names = set()  # what you say, when you name a thing and do not ask for a search
         self.does = {}  # what you say, or the name of a button: what the click does, when it is more than to open
         self.verdict = "no"  # is it done now? A scripted dive ends when its script says so
@@ -394,8 +395,9 @@ class ScriptedBrain:
             return Answer(self._hear(system, prompt.partition(about)[2][:-3]))
         if system.startswith(PLAN):
             return Answer(self.plans.get(said, "DO"))
-        if system in (prompts.TELL, prompts.SENDS):
-            return Answer("yes" if said in (self.answers if system == prompts.TELL else self.sends) else "no")
+        if system in (prompts.TELL, prompts.SENDS, prompts.QUITS):
+            true_for = {prompts.TELL: self.answers, prompts.SENDS: self.sends, prompts.QUITS: self.quits}[system]
+            return Answer("yes" if said in true_for else "no")
         if system in (prompts.READ, prompts.SOUGHT, prompts.WHOM):
             known = {prompts.READ: self.answers, prompts.SOUGHT: self.sought, prompts.WHOM: self.whom}[system]
             return Answer(known.get(said, "nothing"))

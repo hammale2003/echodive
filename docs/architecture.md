@@ -190,6 +190,7 @@ file only saves time, and stands in when there is no local model.
   `written()` also says what is left to do afterwards ("and send it").
 - `meant_for()`, `sends()`: is there a person that it is for, and does it have to go out at once?
 - `corrects()`, `comes_later()`: is it about what was just done, and may the button for it come by itself?
+- `quits()`: has the app that you name to end as a whole? Only asked when no brain in the cloud does the work.
 - `sought()`: the words to look for, when what you mean is not in the window. `searches()`: do you ask for a search, or
   name a thing that may be there?
 - `cannot_be_undone()`: may a click on something without a name send, publish, buy or delete?
@@ -201,8 +202,11 @@ Do not run several copies of the model at once to measure faster: with four, a M
 Before what nobody can undo, and only then: who gets ten questions stops reading them.
 
 1. **To quit is one move.** `Diver.what_quits()` turns cmd+q, and the menu command that has this shortcut in any
-   language, into `quit`. `Hands.quit()` asks the app to end and waits until it is gone. An app that Echodive runs in
-   is left alone.
+   language, into `quit`. `Hands.quit()` asks the app to end and waits until its windows are gone: WhatsApp closes its
+   window at once, and its program goes on for 20 seconds. An app that Echodive runs in is left alone. cmd+q means the
+   app in front, so it does nothing when you named another one (`Dive._quits_another()`). A big model writes `quit` and
+   the name by itself. The one on this Mac only chooses among what the window shows, so it is asked directly whether the
+   app that you name has to end (`Dive._quit_what_you_named()`, `Meaning.quits()`).
 2. **`gate.check()` reads the name.** Its words are code, and no model can take a question of theirs away.
 3. **A name that they do not know** goes to the model on this Mac (`Meaning.does()`): "Senden" sends, "Abmelden" ends
    something. It gets the name and nothing else. With your whole order beside it, every step of "find the mail from Lea

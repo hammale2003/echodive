@@ -77,6 +77,11 @@ def _is_a_file(name):
     return bool(kind) and kind != "application/postscript" and "troff" not in kind
 
 
+def _together(parts):
+    """Every one, two or three words that stand together."""
+    return (" ".join(parts[a:b]) for a in range(len(parts)) for b in range(a + 1, min(a + 3, len(parts)) + 1))
+
+
 class Phrases:
     """`log`: where your habits are kept. `hands`: they know what this Mac calls the app that you name."""
 
@@ -177,9 +182,12 @@ class Phrases:
         return Move("quit", text=app) if app and app != ALWAYS_OPEN else None
 
     def _names_a_place(self, words):
-        parts = words.split()
-        some = (" ".join(parts[a:b]) for a in range(1, len(parts)) for b in range(a + 1, a + 4))
-        return any(self.where(name) for name in some)
+        return any(self.where(name) for name in _together(words.split()[1:]))
+
+    def apps_in(self, words):
+        """Every app of this Mac that these words name."""
+        found = (self.hands.app_name(name.strip(" .,;:!?"), exact=True) for name in _together(words.split()))
+        return {app for app in found if app}
 
     def is_quiet(self, said):
         """ "Stop listening" switches the hands-free voice off."""
