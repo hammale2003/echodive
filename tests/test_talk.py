@@ -8,7 +8,7 @@ import pytest
 from echodive.core.prompts import SLIDERS
 from echodive.core.question import Question
 from echodive.core.screen import Element
-from echodive.core.talk import HOW_TO_ALLOW, NEEDS_NAME, NOT_AN_ORDER, Talk
+from echodive.core.talk import NEEDS_NAME, NOT_AN_ORDER, SAY_IT, Talk
 from echodive.sim import PretendDesk
 
 
@@ -98,6 +98,30 @@ def test_a_name_that_this_mac_does_not_know_is_left_whole(desk):
     d = desk()
     assert d.cut("open salt and pepper") == ["open salt and pepper"]
     assert d.cut("write bread and Notes") == ["write bread and Notes"]
+
+
+def test_an_app_is_quit_at_once_and_without_a_question(desk):
+    d = desk()
+    talk = Talk(d, live=True)
+    talk.partial("Quit Chrome")
+    assert calm(d) == []  # it could still be "quit Chrome's download"
+    talk.partial("Quit Chrome and")
+    assert calm(d) == [("quit", "Google Chrome")] and d.brain.prompts == [] and d.told == ["Quit: Google Chrome"]
+    talk.partial("Quit Chrome and Safari, then open Notes.")
+    talk.final("Quit Chrome and Safari, then open Notes.")
+    assert calm(d) == [("quit", "Google Chrome"), ("quit", "Safari"), ("open", "Notes")] and not d.hands.asked
+
+
+def test_what_did_not_quit_is_told(desk):
+    d = desk()
+    d.hands.quit = lambda target: f"{target} was not open"
+    assert d.dive("quit Notes") == "Notes was not open."
+
+    def asks(target):
+        raise RuntimeError(f"{target} is still open. It may be asking you something")
+
+    d.hands.quit = asks
+    assert d.dive("quit Notes") == "Notes is still open. It may be asking you something."
 
 
 def test_a_step_that_is_not_an_opening_waits_until_whisper_is_sure(desk):
@@ -236,22 +260,23 @@ def test_a_spoken_yes_answers_the_question(diver):
 
 
 @pytest.mark.parametrize(
-    "said, live, answer",
+    "said, call, answer",
     [
-        ("Yes.", True, None),  # it may be for somebody on the phone
-        ("D'accord.", True, None),
+        ("Yes.", False, True),
+        ("Okay.", False, True),
+        ("D'accord.", False, True),
+        ("Oui, envoie.", False, True),
+        ("No.", False, False),
+        ("The weather is nice.", False, None),
+        ("Yes.", True, None),  # in a call it is for somebody else
         ("Echodive, yes.", True, True),
-        ("Yes, do it.", True, True),
-        ("Oui, envoie.", True, True),
-        ("No.", True, False),
-        ("Yes.", False, True),  # the keys are held, so it is for Echodive
     ],
 )
-def test_with_an_open_microphone_a_yes_must_be_clear(desk, said, live, answer):
+def test_a_yes_is_enough_and_in_a_call_it_needs_the_name(desk, said, call, answer):
     d = desk()
     d.question = Question("confirm", "Send it?")
-    told = Talk(d, live=live).final(said)
-    assert d.question.answer is answer and (told == HOW_TO_ALLOW) == (answer is None)
+    told = Talk(d, live=True, call=call).final(said)
+    assert d.question.answer is answer and (told == SAY_IT) == (answer is None and not call)
 
 
 def test_orders_wait_for_their_turn(desk):

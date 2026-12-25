@@ -5,7 +5,7 @@ understood one of your own twice, such as "balance-moi Safari", it is kept in ~/
 model from then on. So are the sites that it found for you and the addresses where they search: later the small model
 on this Mac can use them, also without any other model.
 
-Only what opens or scrolls is learned. "Delete it" is read by a model each time.
+Only what opens, quits or scrolls is learned. "Delete it" is read by a model each time.
 """
 
 import difflib
@@ -14,7 +14,8 @@ import re
 from urllib.parse import parse_qsl, quote_plus, urlparse
 
 from .book import BOOK, flat, simple
-from .language import Move
+from .gate import ALWAYS_OPEN
+from .language import AT_ONCE, Move
 from .screen import FIELDS
 from .spoken import bare, bare_kinds, closest, joined
 
@@ -49,16 +50,20 @@ def to_find(words, said=""):
     return step
 
 
-class Open(str):
-    """An order to open. `name`: which app or site."""
+class Named(str):
+    """An order to open or to quit something. `name`: which app or site."""
 
-    name = ""
+    verb = name = ""
+
+
+def named_step(verb, name):
+    step = Named(f"{verb} {name}")
+    step.verb, step.name = verb, name
+    return step
 
 
 def to_open(name):
-    step = Open(f"open {name}")
-    step.name = name
-    return step
+    return named_step("open", name)
 
 
 def host_of(address):
@@ -131,7 +136,7 @@ class Phrases:
         """The move that these words mean, or None: then a model has to read them. `screen`: a button may be named
         too. `page`: the address in front, where "search for cats" searches."""
         if name := getattr(said, "name", ""):
-            return _known(self.where(name, close))
+            return self._by_name(said.verb, name, close)
         text = said.strip(" .,!?")
         words = flat(text)
         for do, pattern in [*_SAY, *self._yours()]:
@@ -147,7 +152,7 @@ class Phrases:
     def _made(self, do, said, screen, page, close):
         verb, _, rest = do.partition(" ")
         if "app" in said:
-            return _known(self.where(said["app"], close)) if verb == "open" else None
+            return self._by_name(verb, said["app"], close)
         if "address" in said:
             address = said["address"]
             return None if _is_a_file(address) else _known(address if "://" in address else f"https://{address}")
@@ -162,6 +167,14 @@ class Phrases:
                 return None
             return Move(verb, what, str(onto or ""))
         return Move(verb, text=said.get("keys", rest)) if verb in ("scroll", "press") else None
+
+    def _by_name(self, verb, name, close=False):
+        """A site is a page of a browser, so only an app can be quit."""
+        if verb != "quit":
+            return _known(self.where(name, close)) if verb == "open" else None
+        name = name.strip(" .,;:!?")
+        app = self.hands.app_name(name, exact=True)  # "exit the chat" is no app: the model reads that
+        return Move("quit", text=app) if app and app != ALWAYS_OPEN else None
 
     def _names_a_place(self, words):
         parts = words.split()
@@ -188,7 +201,7 @@ class Phrases:
         found, start = [], joined(said)
         rest = said[start:]
         while rest:
-            step, end = self._first_of(rest, also=bool(found or start))
+            step, end = self._first_of(rest, also=found[-1].verb if found else "open" if start else "")
             if not step:
                 break
             found.append(step)
@@ -205,17 +218,19 @@ class Phrases:
         return [said[start:] or said]
 
     def _first_of(self, said, also):
-        """`also`: after "open Chrome and", a name alone is enough."""
+        """`also`: what was asked before. After "open Chrome and", a name alone is enough."""
         ends = [m.end() for m in re.finditer(r"\S+", said)][:LONGEST]
         for end in reversed(ends):
             words, after = said[:end], said[end:].lstrip()
             if after and words[-1] not in ",.;:!?" and not joined(after):
                 continue  # "open YouTube search for cats" was said in one breath
             name = words.strip(" ,.;:!?")
-            if (move := self.move(name)) and move.verb == "open":
-                return name, end
-            if also and self.where(name):
-                return to_open(name), end
+            if (move := self.move(name)) and move.verb in AT_ONCE:
+                step = Named(name)
+                step.verb = move.verb
+                return step, end
+            if also and self._by_name(also, name):
+                return named_step(also, name), end
         return "", 0
 
     # learning
@@ -228,8 +243,10 @@ class Phrases:
             return
         if verb == "open" and "://" in target:
             self._learn_site(said, target)
-        elif verb == "open":
-            self._learn_way(said, "app", lambda name: self.hands.app_name(name, exact=True) == target, "open {app}")
+        elif verb in AT_ONCE:
+            self._learn_way(
+                said, "app", lambda name: self.hands.app_name(name, exact=True) == target, f"{verb} {{app}}"
+            )
         elif verb == "scroll":
             self._keep_way(said, route[0])
 

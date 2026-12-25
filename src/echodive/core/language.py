@@ -8,7 +8,11 @@ from .screen import FIELDS
 
 SAYS = ("ask", "done", "end", "nothing")  # words for Echodive itself: they touch nothing
 PRESSES = ("click", "double", "right")
-VERBS = {*PRESSES, "drag", "set", "type", "replace", "press", "scroll", "show", "read", "open", "wait", *SAYS}
+AT_ONCE = ("open", "quit")  # an app by its name: that needs no look at the window
+VERBS = {*PRESSES, *AT_ONCE, "drag", "set", "type", "replace", "press", "scroll", "show", "read", "wait", *SAYS}
+QUITS = "cmd+q"
+_ALIKE = {"command": "cmd", "option": "alt", "opt": "alt", "control": "ctrl", "return": "enter", "backspace": "delete",
+          "esc": "escape"}  # fmt: skip
 _NAMED = r"\"[^\"]*\"|“[^”]*”|\([^)]*\)"  # models like to add the name: click 12 "Reply"
 _NUMBER = r"\[?(\d+)\]?"
 _SPOT = r"@?\(?(\d+) ?, ?(\d+)\)?"  # a point of the picture
@@ -44,6 +48,12 @@ class Move:
         if self.text:
             parts.append(_quoted(self.text) if self.verb == "type" or self.verb in SAYS else self.text)
         return " ".join(parts)
+
+
+def shortcut(keys):
+    """One spelling for the same keys: "shift+command+d" is "cmd+shift+d"."""
+    *held, key = (_ALIKE.get(part, part) for part in keys.lower().split("+"))
+    return "+".join([*sorted(held), key])
 
 
 def _quoted(text):
@@ -116,6 +126,8 @@ def _parse(verb, rest):
         text = text.lower().replace(" ", "")
         if text.isdigit() or "[" in text[:-1]:  # "press 4" means an element, and that is click
             return None
+    if verb == "quit" and text.isdigit():
+        return None
     return Move(verb, text=text) if text or verb in ("done", "end") else None
 
 
@@ -210,13 +222,13 @@ def grammar(screen, tried=(), reached=False, most=4):
     written = [e.id for e in fields if e.role == "textarea" and e.text.strip()]
     if len(writable) > 1:  # typing goes to its field by itself, so tab would only waste a move
         tried = {*tried, "press tab"}
-    moves = ["press", "scroll", "open", "wait", "ask", "done"]
+    moves = ["press", "scroll", *AT_ONCE, "wait", "ask", "done"]
     rules = [
         r'press ::= "press " (named | (mod "+")+ (named | [a-z0-9,./=\[\]-]))',
         'mod ::= "cmd" | "shift" | "ctrl" | "alt"',
         "named ::= " + " | ".join(f'"{key}"' for key in KEYS if f"press {key}" not in tried),
         'scroll ::= "scroll " ("up" | "down")',
-        r'open ::= "open " [^"\n]+',
+        *(rf'{verb} ::= "{verb} " [^"\n]+' for verb in AT_ONCE),
         'wait ::= "wait " [1-5]',
         'ask ::= "ask " string',
         *_WORDS,

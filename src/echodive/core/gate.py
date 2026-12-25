@@ -8,11 +8,13 @@ import re
 from urllib.parse import urlparse
 
 from .book import BOOK
+from .language import shortcut
 from .layout import CONTENT, SMALLEST
 from .screen import FIELDS, MOST_TEXT
 from .text import plain
 
 OK, ASK, NO = "ok", "ask", "no"
+LOOK = "look"  # the name does not tell, and your order does: the model on this Mac decides (see Diver.verdict)
 
 PRIVATE_APPS = (
     "1password", "bitwarden", "keychain", "trousseau", "passwords", "mots de passe",
@@ -24,35 +26,55 @@ CHATS = (
     "microsoft teams", "outlook", "microsoft outlook", "signal", "messenger",
 )  # fmt: skip
 MAILS = ("mail", "outlook", "microsoft outlook")  # of these, the ones where a new line sends nothing
-RISKY = frozenset(
+RISKY = frozenset(  # what nobody can undo. A button that says one of these always asks
     # English
-    "send submit post publish share reply forward delete remove erase trash empty discard reset "
-    "pay payment buy purchase order checkout subscribe transfer donate confirm ok yes accept agree "
-    "allow authorize install uninstall quit restart shutdown logout sign unsubscribe book merge "
-    "deploy approve overwrite replace grant revoke "
+    "send submit post publish delete remove erase empty discard pay buy purchase checkout transfer donate uninstall "
+    "quit shutdown overwrite "
     # French
-    "envoyer publier partager repondre transferer supprimer effacer corbeille vider payer paiement "
-    "acheter commander abonner virement confirmer oui accepter autoriser installer desinstaller "
-    "quitter redemarrer eteindre deconnecter deconnexion valider reserver remplacer soumettre".split()
+    "envoyer publier supprimer effacer vider payer acheter commander virement desinstaller quitter eteindre soumettre "
+    "signer".split()
 )
+AGREES = frozenset(  # what lets somebody in or agrees to something. It asks too, unless you said that word yourself
+    "allow authorize grant revoke install accept agree approve merge deploy "
+    "autoriser installer accepter approuver".split()
+)
+FORMS = frozenset("reply share forward repondre partager".split())  # these open something to write in first
+FORWARD = "transferer"  # in French this passes a mail on, or money
+PASSES_ON = ("forward", "share", "partager", FORWARD)
+UNCLEAR = frozenset(  # "OK" below an error is harmless, and below "Delete 5 files?" it is not
+    "ok yes confirm order book reserve reset restart replace subscribe unsubscribe payment trash logout "
+    "oui confirmer valider reserver redemarrer remplacer abonner paiement corbeille deconnecter deconnexion "
+    "transferer".split()
+)
+UNCLEAR_WORDS = re.compile(r"\blog (?:out|off)\b")
+SAME = 5  # letters: "accepte les cookies" says a word of the button "Accepter", and of "Accept all"
 RISKY_WORDS = re.compile(  # the same, for what is written in more than one word
-    r"\b(?:shut down|log (?:out|off)|close all|fermer (?:la session|tout|tous|toutes)|tout fermer|bloquer|move to bin"
+    r"\b(?:shut down|fermer la session|bloquer|move to bin|don ?t save|ne pas enregistrer|share now"
+    r"|apple > (?:log out|restart|redemarrer)"  # the menu of the Mac itself: this ends all that is open
+    r"|sign\b(?! (?:in|up|with|out|on|off)\b)|place (?:your |the )?order"
     r"|and block|block (?:(?:this|the) )?(?:person|people|contact|user|sender|caller|number)"
     r"|clear (?:all|chats?|history|conversation)|(?:leave|exit) (?:(?:this|the) )?"
     r"(?:conversation|group|chat|channel|server|meeting|team|community))\b"
     r"|(?:^|> )(?:leave$|block\b(?! (?:quot|style|comment|element|selection|code)))"  # "Block Ann", not "Block Quote"
 )
 A_TITLE = 5  # words. A button is shorter
-SAFE_KEYS = frozenset(
-    "tab shift+tab escape esc up down left right pageup pagedown home end cmd+t cmd+n cmd+f cmd+l "
-    "cmd+a cmd+c cmd+z cmd+r cmd+g cmd+[ cmd+] cmd+tab cmd+space cmd+up cmd+down cmd+left cmd+right".split()
+SAFE_KEYS = frozenset(  # known everywhere. Of any other shortcut, the menus say what it does here
+    "cmd+t cmd+n cmd+f cmd+l cmd+a cmd+c cmd+z cmd+r cmd+g cmd+[ cmd+] cmd+tab cmd+space cmd+up cmd+down cmd+left "
+    "cmd+right shift+tab shift+enter alt+enter".split()  # the last two begin a new line
 )
-ENTER = {"enter", "return"}
 ONE_LINE = ("textfield", "searchfield", "combobox")
 FINDS = frozenset(map(plain, BOOK["words"]["search"]))
 
 
 SENDS = "this may send, pay, publish or delete something"
+_SITES = {address.rstrip("/") for address in BOOK["sites"].values()}
+_SEARCHES = [  # the address of a search, and nothing else in it
+    re.compile(
+        re.escape(way).replace(r"\{words\}", "[^&#/]{1,200}").replace(r"\{host\}", r"(?:[a-z-]+\.)?" + re.escape(host))
+    )
+    for host, way in BOOK["searches"].items()
+]
+ALWAYS_OPEN = "Finder"  # macOS starts it again, and without it the desktop is empty
 SETTINGS = "x-apple.systempreferences:"  # the address of a page of the settings. To open one changes nothing
 
 
@@ -60,18 +82,21 @@ def private(app):
     return any(p in plain(app) for p in PRIVATE_APPS)
 
 
-def check(move, screen, goal="", last_typed=None, ask="risky"):
-    verdict, why = _check(move, screen, goal, last_typed)
-    if verdict == OK and ask == "always" and move.verb not in ("wait", "done", "ask"):
+def check(move, screen, goal="", last_typed=None, ask="risky", command=None):
+    """`command`: what the menus say about the shortcut that is pressed."""
+    verdict, why = _check(move, screen, goal, last_typed, command)
+    if verdict in (OK, LOOK) and ask == "always" and move.verb not in ("wait", "done", "ask"):
         return ASK, "you asked to confirm every move"
     return verdict, why
 
 
-def _check(move, screen, goal, last_typed):
+def _check(move, screen, goal, last_typed, command):
     if move.verb in ("wait", "done", "ask", "scroll"):
         return OK, ""
     if move.verb == "open":
         return _open(move, goal)
+    if move.verb == "quit":
+        return _quit(move.text)
     if private(screen.app):
         return NO, "password apps are off limits"
     if move.verb in ("show", "read"):  # these change nothing
@@ -79,8 +104,8 @@ def _check(move, screen, goal, last_typed):
     if plain(screen.app) in TERMINALS:
         return ASK, "this is a terminal"
     if move.verb == "press":
-        verdict, why = _press(move.text, screen, last_typed)
-        return (ASK, SENDS) if verdict == OK and move.risky else (verdict, why)
+        verdict, why = _press(shortcut(move.text), screen, goal, last_typed, command)
+        return (ASK, SENDS) if verdict in (OK, LOOK) and move.risky else (verdict, why)
     el = screen.find(move.id)
     if el is None:
         return NO, f"[{move.id}] is not on the map" if move.id is not None else "nothing has the cursor"
@@ -88,12 +113,22 @@ def _check(move, screen, goal, last_typed):
         onto = screen.find(int(move.text))
         if onto is None:
             return NO, f"[{move.text}] is not on the map"
-        return ASK, f"this moves “{el.name}” onto “{onto.name}”"
+        verdict, _ = _by_name([(onto.name, _words(onto.name))], screen, goal)
+        return ASK if move.risky else verdict, f"this moves “{el.name}” onto “{onto.name}”"
     if move.verb == "set":
         return (OK, "") if el.role == "slider" else (NO, f"[{move.id}] is no slider")
     if move.verb == "replace" and not move.old and len(el.text) > MOST_TEXT:
         return NO, "only a part of this text is on the map, so quote the words that have to change"
-    return _type(move.text, el, screen.app) if move.verb in ("type", "replace") else _click(el, move, screen)
+    if move.verb in ("type", "replace"):
+        return _type(move.text, el, screen.app)
+    return _click(el, move, screen, goal, _is_waiting(screen, last_typed))
+
+
+def _quit(app):
+    """An app asks by itself about what is not saved, and it can be opened again: nothing is lost."""
+    if private(app):
+        return NO, "password apps are off limits"
+    return (NO, "the Finder is always open. Close its window") if app == ALWAYS_OPEN else (OK, "")
 
 
 def _open(move, goal):
@@ -110,20 +145,32 @@ def _open(move, goal):
         return NO, "only web addresses can be opened"
     parts = url.hostname.removeprefix("www.").split(".")
     site = parts[-2] if len(parts) > 1 else parts[0]
-    # A long address can carry data out, so only short ones the owner named are free.
+    # A long address can carry data out, so only short ones the owner named are free, and a search on a known site.
     if move.known or len(site) > 2 and site in plain(goal).replace(" ", "") and len(target) < 200:
+        return OK, ""
+    if target.rstrip("/") in _SITES or any(way.fullmatch(target) for way in _SEARCHES):
         return OK, ""
     return ASK, f"you did not mention {url.hostname}"
 
 
-def _press(keys, screen, last_typed):
+def is_free(keys):
+    """Is this known without a look at the menus? One key alone types, moves, or plays and pauses."""
+    return "+" not in keys or keys in SAFE_KEYS or keys.endswith("enter")
+
+
+def _press(keys, screen, goal, last_typed, command):
     if keys in SAFE_KEYS:
         return OK, ""
-    if keys not in ENTER:
-        return ASK, "this shortcut can change things"
+    if command is not None:
+        named = [(command.label, _words(command.label))]
+        return _by_name(named, screen, goal, _is_waiting(screen, last_typed))[0], f"this is “{command.label}”"
+    if keys.endswith("delete") and (last_typed is None or last_typed.role not in FIELDS):
+        return ASK, "this may delete what is selected"
+    if not keys.endswith("enter"):
+        return OK, ""
     if any(e.secure for e in screen.elements):
         return ASK, "this looks like a sign-in"
-    if is_chat(screen.app) and not only_finds(last_typed):
+    if keys != "enter" or is_chat(screen.app) and not only_finds(last_typed):
         return ASK, "Enter may send a message here"
     if last_typed is not None and last_typed.role in ONE_LINE:
         return OK, ""
@@ -165,6 +212,29 @@ def enter_sends(app, el):
     return el.role in ONE_LINE or is_chat(app) and plain(app) not in MAILS
 
 
+def may_act(el, screen):
+    """Could a press on this do something for good? Then its name is read, in whatever language. A box or a tab only
+    changes what you see, and a long line of a list is there to read."""
+    if el.role in (*FIELDS, "checkbox", "radio", "tab", "toggle", "popup", "slider", "menu", "place"):
+        return False
+    return not _is_in_a_list(el, screen) or len(re.findall(r"\w+", _its_name(el))) <= A_TITLE
+
+
+def passes_on(app, el):
+    """ "Forward" in a chat lets you choose for whom. Pressed again, it sends."""
+    words = _words(el.label)
+    return is_chat(app) and len(words) == 1 and words[0] in PASSES_ON
+
+
+def you_said(name, goal):
+    """Is one of the words of this button in what you said? Then you agree to it yourself."""
+    return bool(_beginnings(name) & _beginnings(goal))
+
+
+def _beginnings(text):
+    return {word[:SAME] for word in re.findall(r"\w+", plain(text)) if len(word) >= SAME}
+
+
 def _type(text, el, app):
     if el.secure:
         return NO, "only you type passwords"
@@ -175,19 +245,43 @@ def _type(text, el, app):
     return OK, ""
 
 
-def _click(el, move, screen):
+def _click(el, move, screen, goal, waiting):
     """The name on the button counts, and so does what the model calls it: the one may be in a language that this list
     does not know, and the other may be wrong."""
-    if not el.label.strip():
-        return ASK, "this button has no name"
-    if el.role in FIELDS:
+    if el.role in FIELDS or move.verb == "right":  # that only opens a menu
         return OK, ""
-    for name in (el.label, el.also, "" if move.proof in el.label else move.proof):
-        words = _words(name)
-        some = _as_a_line(el, screen) if name == el.label else words
-        if RISKY & set(some) or RISKY_WORDS.search(" ".join(words if some is words or el.role == "link" else some)):
-            return ASK, f"the button says “{name}”"
-    return (ASK, SENDS) if move.risky or el.risky else (OK, "")
+    names = [n for n in (el.label, el.also, "" if move.proof in el.label else move.proof) if n.strip()]
+    if move.risky or el.risky:
+        return ASK, SENDS
+    if not names:
+        return ASK if waiting else LOOK, "this button has no name"
+    if el.role == "link" and RISKY_WORDS.search(" ".join(_words(el.label))):
+        return ASK, f"the button says “{el.label}”"
+    named = [(n, _as_a_line(el, screen) if n == el.label else _words(n)) for n in names]
+    return _by_name(named, screen, goal, waiting)
+
+
+def _by_name(names, screen, goal, waiting=False):
+    """`names`: each with those of its words that count. `waiting`: a text is written and did not go out yet."""
+    verdict = OK, ""
+    for name, words in names:
+        some, line, why = set(words), " ".join(words), f"the button says “{name}”"
+        if RISKY & some or RISKY_WORDS.search(line) or not all(you_said(word, goal) for word in AGREES & some):
+            return ASK, why
+        unclear = some & UNCLEAR or UNCLEAR_WORDS.search(line)
+        if waiting and (unclear or some & FORMS):
+            return ASK, why
+        if unclear and not (some & UNCLEAR == {FORWARD} and is_chat(screen.app)):
+            verdict = LOOK, why
+    return verdict
+
+
+def _is_waiting(screen, last_typed):
+    """Is there a text that "Reply" or "OK" may send? What you read in a note or a document is none."""
+    if last_typed is not None and last_typed.role == "textarea":
+        return True
+    texts = [e for e in screen.elements if e.role == "textarea" and (e.text or e.value).strip()]
+    return bool(texts) and (is_chat(screen.app) or screen.browser)
 
 
 def sounds_risky(said):
@@ -205,8 +299,16 @@ def _as_a_line(el, screen):
     neither is "How to delete a page in five minutes" between other films. So of a line only its name counts, without
     what comes after it, and of a long title only how it begins: "Delete account" and "Buy this lamp and get it
     today" stay buttons. A link that is in no list, such as "Click here to confirm", is one too."""
-    if el.role not in CONTENT or el.role == "link" and len(screen.layout.list_of.get(el.id, ())) < SMALLEST:
+    if not _is_in_a_list(el, screen):
         return _words(el.label)
-    name = el.label.strip()
-    words = _words(name if el.role == "link" else re.split(r"[,:;.|•·\n]", name)[0])
+    words = _words(_its_name(el))
     return words if len(words) <= A_TITLE else [w for w in words if len(w) > 2][:1]
+
+
+def _is_in_a_list(el, screen):
+    return el.role in CONTENT and (el.role != "link" or len(screen.layout.list_of.get(el.id, ())) >= SMALLEST)
+
+
+def _its_name(el):
+    name = el.label.strip()
+    return name if el.role == "link" else re.split(r"[,:;.|•·\n]", name)[0]

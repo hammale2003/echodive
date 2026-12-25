@@ -20,6 +20,7 @@ from echodive.sim import PretendMac, ScriptedBrain  # noqa: E402
 def nobody_waits(monkeypatch):
     """The pretend Mac answers at once."""
     monkeypatch.setattr("echodive.core.diver.USUAL", 0.02)
+    monkeypatch.setattr("echodive.core.diver.SOON", 0.02)
     monkeypatch.setattr("echodive.core.diver.GROWS", 0.05)
     monkeypatch.setattr("echodive.core.diver.ANSWERS", {})
     monkeypatch.setattr("echodive.core.diver.STILL", 0.05)

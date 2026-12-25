@@ -1,7 +1,9 @@
 """The apps on this Mac, under every name you may use: "Calendar" and "Calendrier"."""
 
 import functools
+import os
 import plistlib
+import subprocess
 import time
 from pathlib import Path
 
@@ -87,6 +89,40 @@ def is_browser(pid):
 
     app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid) if pid else None
     return app is not None and str(app.bundleIdentifier()) in _browsers()
+
+
+def open_as(name):
+    """What runs now of the app with this name: one, nearly always, and none when it is not open."""
+    from AppKit import NSBundle, NSRunningApplication, NSWorkspace
+
+    space = NSWorkspace.sharedWorkspace()
+    path = space.fullPathForApplication_(name)
+    known = NSBundle.bundleWithPath_(path).bundleIdentifier() if path else None
+    if known:  # asked of macOS each time. The list below is only new when the main thread draws
+        return list(NSRunningApplication.runningApplicationsWithBundleIdentifier_(known))
+    found = space.runningApplications()
+    return [a for a in found if "".join(c for c in str(a.localizedName()) if c.isprintable()).strip() == name]
+
+
+def is_gone(pid):
+    try:
+        os.kill(pid, 0)  # sends nothing, and only asks whether it is there
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        pass
+    return False
+
+
+@functools.lru_cache(maxsize=1)
+def we_run_in():
+    """The programs that Echodive was started from, such as the Terminal. They cannot end without ending it too."""
+    listed = subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True).stdout.split()
+    parents, pid, above = dict(zip(map(int, listed[::2]), map(int, listed[1::2]), strict=False)), os.getpid(), set()
+    while pid > 1 and pid not in above:
+        above.add(pid)
+        pid = parents.get(pid, 0)
+    return above
 
 
 def running():

@@ -64,6 +64,9 @@ class PretendMac:
     def picture(self, screen):
         return None
 
+    def close_up(self, screen, el):
+        return b""
+
     def words(self, screen):
         return []
 
@@ -90,6 +93,14 @@ class PretendMac:
     def open(self, target):
         self._note("open", target)
         self.app = target
+
+    def quit(self, target):
+        self._note("quit", target)
+        self.app = "Finder" if target == self.app else self.app
+
+    @staticmethod
+    def keys_of(el):
+        return "cmd+q" if " > Quit " in el.label else ""
 
     def ask(self, question, stopping):
         self.asked.append(question.text)
@@ -260,7 +271,9 @@ class PretendDesk(PretendMac):
         return (self.notes, self.page) if self.focus == "Note text" and self.page in self.notes else None
 
     def commands(self, screen):
-        return [Element(200 + n, "command", name) for n, name in enumerate(COMMANDS)]
+        return [
+            Element(200 + n, "command", name) for n, name in enumerate((*COMMANDS, f"{self.app} > Quit {self.app}"))
+        ]
 
     def _chat(self, screen):
         """The last three conversations, or those that the search finds, and the one that is open."""
@@ -361,7 +374,7 @@ class ScriptedBrain:
         self.whom = {}  # what you say: for whom that text is
         self.sends = set()  # what you say, when the text has to go out at once
         self.names = set()  # what you say, when you name a thing and do not ask for a search
-        self.does = {}  # what you say: what a click does that has no name, when it is more than to open something
+        self.does = {}  # what you say, or the name of a button: what the click does, when it is more than to open
         self.verdict = "no"  # is it done now? A scripted dive ends when its script says so
 
     def think(self, system, prompt, grammar="", picture=None):
@@ -388,6 +401,8 @@ class ScriptedBrain:
             return Answer(known.get(said, "nothing"))
         if system == prompts.DOES:
             return Answer(self.does.get(said, "opens"))
+        if system == prompts.PRESS:
+            return Answer(self.does.get(prompt.partition(": ")[2], "opens"))
         if system == prompts.FOUND:  # "play" and only a button "Pause", or the other way round
             asked, _, thing = prompt.lower().partition('they say: "')[2].partition('"\nthe button: ')
             other = {"play": "pause", "pause": "play"}.get(asked, "no such thing")

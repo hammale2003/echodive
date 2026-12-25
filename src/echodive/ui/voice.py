@@ -27,11 +27,13 @@ CLEAR_ENOUGH = -0.7  # the same for a second reading after such a circle. Below 
 COPIED = -8.0  # log probability of a piece of a word without the example. Below this, the sound does not hold it
 NAMES = 40  # as many names from the screen as Whisper gets. More of them push each other out
 # Whisper goes on in the style of what came before. After one such order it hears "Mail", not "My",
-# and "Echodive", not "ExhaDive", keeps the commas between the steps, and hears "write", not "right".
+# and "Echodive", not "ExhaDive", keeps the commas between the steps, and hears "write", not "right", "pause it",
+# not "for this", and "quit WhatsApp", not "with WhatsApp".
 # It also copies: "open Ilyas", said with an accent, became "Open Mail". So `_in_the_sound()` has the last word.
 STYLE = {
-    "en": "Echodive, open Notes, create a new note, write hello, then open Mail, Safari, Calendar, Slack and Teams.",
-    "fr": "Echodive, ouvre Mail, puis Notes, Safari, Calendrier, Slack et Teams.",
+    "en": "Echodive, open Notes, create a new note, write hello, pause it, quit Mail, "
+    "then open Safari, Calendar, Slack and Teams.",
+    "fr": "Echodive, ouvre Mail, puis Notes, mets en pause, quitte Safari, ouvre Calendrier, Slack et Teams.",
 }
 MUTED = (
     "The microphone gives no sound at all. Allow your terminal in System Settings > Privacy & Security > "

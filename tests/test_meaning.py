@@ -4,10 +4,10 @@ import pytest
 
 from echodive.brains import BrainError
 from echodive.brains.openai import Answer
-from echodive.core.meaning import DO_IT, NO, ONLY_YES, OTHER, Meaning
+from echodive.core.meaning import DO_IT, NO, OTHER, Meaning
 from echodive.core.prompts import HANDS, RULES
 from echodive.core.question import Question
-from echodive.core.talk import HOW_TO_ALLOW, NOT_AN_ORDER, SAY_IT, Talk
+from echodive.core.talk import NOT_AN_ORDER, SAY_IT, Talk
 from echodive.sim import PretendDesk
 
 SEND = {"what": "Click “Send”", "app": "Outlook", "why": "the button says “Send”"}
@@ -34,9 +34,9 @@ def cloud(diver):
     "said, model, meaning",
     [
         ("Click on it.", "do it", DO_IT),
-        ("Send.", "do it", ONLY_YES),  # one word is too little
+        ("Send.", "do it", DO_IT),
         ("Envoie-le", "do it", DO_IT),
-        ("Yes.", "only yes", ONLY_YES),
+        ("Okay.", "only yes", DO_IT),
         ("Wait.", "no", NO),
         ("Nice day.", "other", OTHER),
         ("Click on it.", "do it, surely", OTHER),  # not one of the four answers: nothing is allowed
@@ -102,7 +102,7 @@ def test_yes_and_no_with_how_sure_it_is():
     [
         ("Click on it.", "do it", True, ""),
         ("Send the email.", "do it", True, ""),
-        ("Yes.", "only yes", None, HOW_TO_ALLOW),
+        ("Okay.", "only yes", True, ""),
         ("Not that address.", "no", False, ""),
         ("He sends it on Friday.", "other", None, SAY_IT),
         ("No, never.", "do it", False, ""),  # the model may be wrong, and a no stays a no

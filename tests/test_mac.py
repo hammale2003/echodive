@@ -1,5 +1,7 @@
 """The Mac code, against a pretend macOS. `echodive check` tests it for real."""
 
+import os
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -8,6 +10,7 @@ from fake_macos import World, install, node
 
 import echodive.mac
 from echodive.config import defaults
+from echodive.core.screen import Element
 from echodive.mac.chords import ALT, CMD, CTRL, Chords
 from echodive.mac.keyboard import MODS, Keyboard
 
@@ -335,6 +338,55 @@ def test_an_answer_from_the_phone_closes_the_dialog(world, hands, monkeypatch):
     assert q.answer is None and window.closed
 
 
+@pytest.mark.parametrize("kind, works, answer, stop, window", [
+    ("confirm", True, True, False, False),
+    ("confirm", True, False, False, False),
+    ("confirm", True, None, True, False),  # Esc Esc
+    ("confirm", False, None, False, True),  # it could not be drawn
+    ("text", True, None, False, True),  # you have to write something
+])  # fmt: skip
+def test_the_app_asks_on_its_card(world, hands, monkeypatch, kind, works, answer, stop, window):
+    from threading import Event
+
+    from echodive.core.question import Question
+    from echodive.mac import dialogs
+
+    class Card:
+        shown = closed = False
+
+        def ask(self, question):
+            self.shown, self.works = True, works
+            if works and answer is not None:
+                question.put(answer)
+
+        def close(self):
+            self.closed = True
+
+    opened, stopping, question = [], Event(), Question(kind, "Send?")
+    if stop:
+        stopping.set()
+    monkeypatch.setattr(dialogs, "start", lambda question: opened.append(1) or Window())
+    monkeypatch.setattr(dialogs, "answer", lambda question, window: "said in the window")
+    monkeypatch.setattr(Window, "poll", lambda self: 0)
+    hands.card = Card()
+    hands.ask(question, stopping)
+    assert bool(opened) is window and question.answer == ("said in the window" if window else answer)
+    assert hands.card.shown is (kind == "confirm") and hands.card.closed is (not window) and not hands.in_dialog
+
+
+def test_the_card_goes_away_when_nobody_answers(world, hands, monkeypatch):
+    from threading import Event
+
+    from echodive.core.question import Question
+
+    shown = []
+    monkeypatch.setattr(sys.modules["echodive.mac.hands"], "SILENCE", 0.01)
+    ask, close = lambda question: shown.append("ask"), lambda: shown.append("close")
+    hands.card, question = SimpleNamespace(works=True, ask=ask, close=close), Question("confirm", "Send?")
+    hands.ask(question, Event())
+    assert shown == ["ask", "close"] and question.done and question.answer is None
+
+
 def test_a_page_says_which_page_it_is_and_only_in_a_browser(world, hands, monkeypatch):
     S = sys.modules["echodive.mac.sonar"]
     advert = node("AXWebArea", AXURL="https://ads.example/1")
@@ -615,6 +667,48 @@ def test_opening_an_app_waits_no_longer_than_it_needs(world, hands, monkeypatch)
     assert clock[0] < 0.1
     hands.open("Mail")  # it is in front and has no window yet
     assert 1.5 < clock[0] < 1.8
+
+
+def test_an_app_is_quit_as_its_own_menu_does_it(hands, monkeypatch):
+    H, clock, left, asked = sys.modules[type(hands).__module__], [0.0], {7: 0.4, 8: 99}, []
+    app = lambda pid: SimpleNamespace(processIdentifier=lambda: pid, terminate=lambda: asked.append(pid))  # noqa: E731
+    monkeypatch.setattr(H.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    monkeypatch.setattr(H.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(H.apps, "is_gone", lambda pid: clock[0] >= left[pid])
+    monkeypatch.setattr(H.apps, "we_run_in", lambda: {1, 9})
+    monkeypatch.setattr(
+        H.apps, "open_as", lambda name: {"Mail": [app(7)], "Notes": [app(8)], "Terminal": [app(9)]}.get(name, [])
+    )
+    assert hands.quit("Mail") is None and 0.4 <= clock[0] < 0.5  # no longer than it needs
+    assert hands.quit("Safari") == "Safari was not open"
+    with pytest.raises(RuntimeError, match="Notes is still open. It may be asking you something"):
+        hands.quit("Notes")  # a letter that is not saved
+    with pytest.raises(RuntimeError, match="Echodive runs in Terminal"):
+        hands.quit("Terminal")
+    assert asked == [7, 8]  # that one was not asked to quit
+
+
+def test_what_runs_now_and_what_we_run_in():
+    from echodive.mac import apps
+
+    ended = subprocess.Popen([sys.executable, "-c", ""])
+    ended.wait()
+    assert apps.is_gone(ended.pid) and not apps.is_gone(os.getpid()) and not apps.is_gone(1)
+    assert {os.getpid(), os.getppid()} <= apps.we_run_in()
+
+
+@pytest.mark.parametrize("item, keys", [
+    ({"AXMenuItemCmdChar": "Q", "AXMenuItemCmdModifiers": 0}, "cmd+q"),
+    ({"AXMenuItemCmdChar": "D", "AXMenuItemCmdModifiers": 1}, "cmd+shift+d"),
+    ({"AXMenuItemCmdChar": "F", "AXMenuItemCmdModifiers": 4}, "cmd+ctrl+f"),
+    ({"AXMenuItemCmdChar": "\x08"}, "cmd+delete"), ({"AXMenuItemCmdGlyph": 23}, "cmd+delete"),
+    ({"AXMenuItemCmdVirtualKey": 124, "AXMenuItemCmdModifiers": 2}, "alt+cmd+right"),
+    ({"AXMenuItemCmdChar": " ", "AXMenuItemCmdVirtualKey": 49, "AXMenuItemCmdModifiers": 8}, "space"),
+    ({}, ""), ({"AXMenuItemCmdModifiers": 0}, ""),
+])  # fmt: skip
+def test_the_menus_say_which_keys_do_the_same(world, hands, item, keys):
+    assert hands.keys_of(Element(1, "command", "Edit > Something", ref=node("AXMenuItem", "Something", **item))) == keys
+    assert hands.keys_of(Element(1, "command", "Edit > Something")) == ""
 
 
 def test_a_page_of_the_settings_opens_in_the_settings(world, hands, monkeypatch):

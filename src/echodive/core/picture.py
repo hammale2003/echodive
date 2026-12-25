@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 
 A_LITTLE, SOME_DOTS = 6, 3  # of 255 shades of grey, and of the dots of a small picture
+CLEARLY = 24  # shades of grey, in the picture of a single thing
 
 
 @dataclass
@@ -60,6 +61,16 @@ class Picture:
         if not (0 <= spot[0] <= wide and 0 <= spot[1] <= high):
             return None
         return left + spot[0] * width / wide, top + spot[1] * height / high
+
+
+def looks_new(before, now):
+    """Does one thing look different after a press: "play" became "pause"? All of it turns a little darker when the
+    mouse comes over it, and that does not count."""
+    if not before or len(before) != len(now):
+        return False
+    steps = [new - old for old, new in zip(before, now, strict=True)]
+    usual = sorted(steps)[len(steps) // 2]
+    return sum(abs(step - usual) > CLEARLY for step in steps) >= SOME_DOTS
 
 
 def a_dot(size=(640, 400), at=(480, 100), wide=24):

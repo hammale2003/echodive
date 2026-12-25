@@ -1,7 +1,7 @@
 import pytest
 
 from echodive.core.instinct import exactly_named, is_stop, remembered
-from echodive.core.language import Move, answer_so_far, grammar, lines, parse
+from echodive.core.language import Move, answer_so_far, grammar, lines, parse, shortcut
 from echodive.core.screen import Element, Screen
 
 
@@ -10,9 +10,12 @@ def test_valid_moves():
     assert parse("- click [12]") == Move("click", 12)
     assert parse("2. press Cmd+T") == Move("press", text="cmd+t")
     assert parse("wait 99") == Move("wait", text="5.0")
+    assert parse("quit Google Chrome") == Move("quit", text="Google Chrome")
 
 
-@pytest.mark.parametrize("line", ["rm -rf /", "click", "click Send", "scroll sideways", "type 3", "I will click 3", ""])
+@pytest.mark.parametrize(
+    "line", ["rm -rf /", "click", "click Send", "scroll sideways", "type 3", "I will click 3", "", "quit", "quit 12"]
+)
 def test_everything_else_is_refused(line):
     assert parse(line) is None
 
@@ -106,6 +109,14 @@ def test_new_elements_get_a_star():
     after = Screen("Mail", 1, elements=[Element(1, "button", "New"), Element(2, "button", "Send")])
     assert '[2]* button "Send"' in after.render(before) and "[1] " in after.render(before)
     assert "*" not in after.render()
+
+
+@pytest.mark.parametrize("keys, one", [
+    ("shift+command+D", "cmd+shift+d"), ("cmd+shift+d", "cmd+shift+d"), ("Option+Return", "alt+enter"),
+    ("esc", "escape"), ("cmd+backspace", "cmd+delete"), ("space", "space"),
+])  # fmt: skip
+def test_a_shortcut_has_one_spelling(keys, one):
+    assert shortcut(keys) == one
 
 
 def test_stop_words():

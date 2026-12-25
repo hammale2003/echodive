@@ -9,7 +9,7 @@ These only choose moves. Every one still goes through the gate.
 
 import re
 
-from .language import Move, parse
+from .language import AT_ONCE, Move, parse
 from .lesson import read_step
 from .screen import FIELDS
 from .text import plain
@@ -54,4 +54,4 @@ def remembered(step, screen):
         else:
             return None
         return Move(verb, found[0], text or "") if len(found) == 1 else None
-    return parse(step) if step.partition(" ")[0] in ("open", "press", "scroll", "wait") else None
+    return parse(step) if step.partition(" ")[0] in (*AT_ONCE, "press", "scroll", "wait") else None

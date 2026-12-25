@@ -13,11 +13,10 @@ from .choose import NEEDS_NAME, NOT_AN_ORDER, Perhaps
 from .echo import overlaps, without
 from .gate import plain
 from .instinct import is_stop
-from .meaning import DO_IT, NO, ONLY_YES
+from .meaning import DO_IT, NO
 from .spoken import heard, joined, unfinished
 
-HOW_TO_ALLOW = "To allow it, say “yes, do it”."
-SAY_IT = "Say “yes, do it” or “no”."
+SAY_IT = "Say “yes” or “no”."
 
 
 def _simple(text):
@@ -117,7 +116,7 @@ class Talk:
             self.diver.stop()
             return "Stopped."
         if question := self.diver.question:
-            return self._answer(question, order, words)
+            return self._answer(question, order)
         if not self._is_order(order):
             if self.loud and not named:
                 return self.diver.deaf or NOT_AN_ORDER  # a video says many words that are the name of a button too
@@ -153,18 +152,15 @@ class Talk:
         self.diver.add([perhaps, *(rest if named or self.diver.small else map(Perhaps, rest))], for_sure=named)
         return ""
 
-    def _answer(self, question, order, words):
-        """ "Send it", "click on it" and "oui, vas-y" all allow it. "Yes" alone may be for somebody on your
-        phone, so with an open microphone it takes a little more."""
+    def _answer(self, question, order):
+        """ "Okay", "send it", "click on it" and "oui, vas-y" all allow it."""
         if question.kind != "confirm":
             return self.diver.answer(order)
         if self.own and overlaps(self.own, order):
             return SAY_IT  # perhaps this was Echodive itself, and it never allows anything
         meaning = self.diver.meaning(question, order)
-        if meaning == ONLY_YES and self.live and after_name(words) is None:
-            return HOW_TO_ALLOW
-        if meaning in (DO_IT, ONLY_YES, NO):
-            question.put(meaning != NO)
+        if meaning in (DO_IT, NO):
+            question.put(meaning == DO_IT)
             return ""
         return SAY_IT
 

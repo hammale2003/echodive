@@ -14,7 +14,7 @@ from .gate import plain
 from .layout import LETTERS
 from .words import clock, counts_seconds, number, same_words
 
-DO_IT, ONLY_YES, NO, OTHER = "do it", "only yes", "no", "other"
+DO_IT, ONLY_YES, NO, OTHER = "do it", "only yes", "no", "other"  # "yes" is enough: it only asks what matters
 WEAK_YES = 0.2
 _MEANINGS = 'root ::= "do it" | "only yes" | "no" | "other"'
 _YES_OR_NO = 'root ::= "yes" | "no"'
@@ -40,6 +40,7 @@ class Meaning:
         """Read the rules ahead of time, so that only your words are left."""
         self._ask(prompts.FOR_THE_MAC, "", prompts.AT_ORDER, most=0)
         self._ask(prompts.AFTER, "", prompts.AT_AFTER, most=0)
+        self.brain.ask(prompts.turns(prompts.PRESS, prompts.PRESS_LIKE, ""), "", prompts.AT_PRESS, most=0)
 
     def learn_names(self, names):
         """The same for the apps and sites that you may name."""
@@ -128,9 +129,7 @@ class Meaning:
     def answer(self, question, said):
         """What your words mean for the question on the screen."""
         meaning = self._ask(prompts.MEANS, prompts.means(question, _sentence(said)), prompts.AT_ANSWER, _MEANINGS).text
-        if meaning == DO_IT and len(re.findall(r"\w+", said)) < 2:
-            return ONLY_YES  # one word is too little to allow something
-        return meaning if meaning in (DO_IT, ONLY_YES, NO) else OTHER
+        return {DO_IT: DO_IT, ONLY_YES: DO_IT, NO: NO}.get(meaning, OTHER)
 
     def is_order(self, said):
         """For the Mac, or for somebody in the room? A weak yes is enough: people really talking get none."""
@@ -199,11 +198,20 @@ class Meaning:
         return self._yes(prompts.SEARCHES, prompts.said_so(_sentence(said)), prompts.AT_SEARCHES) > 0.5
 
     def cannot_be_undone(self, said, thing):
-        """May a click on this `thing` send, publish, buy or delete something? For what has no name of its own."""
+        """May a click on this `thing` send, publish, buy or delete something? For what has no name of its own, or one
+        that does not tell."""
         question = prompts.turns(prompts.DOES, prompts.DOES_LIKE, prompts.about_click(said, thing))
-        does = " | ".join(f'"{word}"' for word in (*prompts.CLICKS, *prompts.CANNOT_BE_UNDONE))
-        answer = self.brain.ask(question, f"root ::= {does}", prompts.AT_DOES, most=6).text
-        return re.match(r"\w*", answer.lower())[0] not in prompts.CLICKS  # an answer that is not clear may be anything
+        does = self._one_of((*prompts.CLICKS, *prompts.CANNOT_BE_UNDONE), question, prompts.AT_DOES)
+        return does not in prompts.CLICKS  # an answer that is not clear may be anything
+
+    def does(self, name):
+        """What a button with this name does at once, in whatever language: one of prompts.PRESSES."""
+        question = prompts.turns(prompts.PRESS, prompts.PRESS_LIKE, prompts.button(name))
+        return self._one_of(prompts.PRESSES, question, prompts.AT_PRESS)
+
+    def _one_of(self, words, question, slot):
+        shape = "root ::= " + " | ".join(f'"{word}"' for word in words)
+        return re.match(r"\w*", self.brain.ask(question, shape, slot, most=6).text.lower())[0]
 
     def _some_words(self, said, question, slot):
         """An answer in your own words, or an empty string."""
