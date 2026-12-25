@@ -38,15 +38,28 @@ SHORTCUT = ("AXMenuItemCmdChar", "AXMenuItemCmdVirtualKey", "AXMenuItemCmdGlyph"
 LONG = 12  # entries between two lines of a menu. When there are more and most have no shortcut, it is a list of yours
 
 
-def front_window():
-    """The top normal window that is not ours: (pid, app name, window id, bounds)."""
+def windows():
+    """What is on the screen now and bigger than an icon, the top one first: (layer, pid, app name, window id, bounds).
+    A normal window is in layer 0. The question of an app may stand above those."""
     options = Q.kCGWindowListOptionOnScreenOnly | Q.kCGWindowListExcludeDesktopElements
     for w in Q.CGWindowListCopyWindowInfo(options, 0) or []:
-        b, pid = w["kCGWindowBounds"], int(w["kCGWindowOwnerPID"])
-        if w["kCGWindowLayer"] == 0 and pid != os.getpid() and b["Width"] > 60 and b["Height"] > 60:
+        b, name = w["kCGWindowBounds"], str(w.get("kCGWindowOwnerName", "?"))
+        if b["Width"] > 60 and b["Height"] > 60:
             bounds = (b["X"], b["Y"], b["Width"], b["Height"])
-            return pid, ax.clean(str(w.get("kCGWindowOwnerName", "?")), 100), int(w["kCGWindowNumber"]), bounds
+            yield w["kCGWindowLayer"], int(w["kCGWindowOwnerPID"]), name, int(w["kCGWindowNumber"]), bounds
+
+
+def front_window():
+    """The top normal window that is not ours: (pid, app name, window id, bounds)."""
+    for layer, pid, name, window, bounds in windows():
+        if layer == 0 and pid != os.getpid():
+            return pid, ax.clean(name, 100), window, bounds
     return None, "Desktop", 0, None
+
+
+def windows_of(pids):
+    """The ids of all windows that these programs have on the screen now."""
+    return {window for _, pid, _, window, _ in windows() if pid in pids}
 
 
 def shown(box, frame):

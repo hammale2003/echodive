@@ -66,6 +66,7 @@ ADDRESS = r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
 AGAIN = "refused: you did exactly this on this same screen before. If the goal is reached, answer done"
 DOUBTED = "Write only the name, or ask for the address. If you do read it on the screen, do the same once more"
 WRITTEN = "refused: that text is already in this field. Go on with the next step, or answer done"
+BY_NAME = "When you do mean this app, write quit and its name"
 NO_MOVE = "not done, this is no valid move"
 CHANGED = ". Now on the map: "
 MOVES_FOCUS = ("tab", "shift+tab", "cmd+a")  # these leave the window as it was
@@ -341,6 +342,13 @@ class Diver:
     def asks(self, said):
         """Do you want to be told something? For a model on this Mac that does the work alone."""
         return self.known.get(("asks", _same_words(said)), lambda: self.model.asks(said))
+
+    def quits(self, said):
+        """Do these words want the app that they name to end as a whole? For a model on this Mac that works alone."""
+        try:
+            return self.known.get(("quits", _same_words(said)), lambda: self.model.quits(said))
+        except brains.BrainError:
+            return False
 
     def _may_ask(self, said, think):
         """Without `think`, it may be a question as long as nobody looked at that."""
@@ -625,11 +633,14 @@ class Diver:
         return move
 
     def what_quits(self, move):
-        """cmd+q, and the Quit command of a menu in any language, quit the app in front. That is done in one way."""
+        """cmd+q, and the Quit command of a menu in any language, quit the app in front. That is done in one way.
+        True: it was such a move, so nobody wrote which app that is."""
         el = self.screen.find(move.id) if move.verb == "click" else None
         keys = self.hands.keys_of(el) if el and el.role in ("command", "menuitem") else ""
-        if shortcut(move.text if move.verb == "press" else keys) == QUITS:
-            move.verb, move.id, move.text, move.risky = "quit", None, self.screen.app, False
+        if shortcut(move.text if move.verb == "press" else keys) != QUITS:
+            return False
+        move.verb, move.id, move.text, move.risky = "quit", None, self.screen.app, False
+        return True
 
     def tell(self, text):
         """A new goal, a note for the dive that is already running, or stop."""
@@ -1441,6 +1452,8 @@ class Dive:
         model does the work, this is only asked about words that did not sound like an order."""
         perhaps, said = isinstance(self.goal, Perhaps), str(self.goal)
         self.d.status = "looking for it"
+        if self.small and not perhaps and (done := self._quit_what_you_named(said)):
+            return done
         if self.small and (done := self._answer_you(perhaps) or self._change_what_is_there(perhaps)):
             return done
         if not self.d.listens:
@@ -1497,6 +1510,13 @@ class Dive:
         # program where its short answers may be anything.
         self.maybe = [e for e in (choice.element, *choice.others) if e is not None]
         return None
+
+    def _quit_what_you_named(self, said):
+        """ "Close WhatsApp" while you look at Notes: nothing in this window does that, and a small model would press
+        what looks a little like it."""
+        apps = self.d.phrases.apps_in(said) - {gate.ALWAYS_OPEN}
+        one = len(apps) == 1 and self.d.listens and self.d.quits(said)
+        return self._do_it(Move("quit", text=apps.pop())) if one else None
 
     def _or_seen(self, said, choice):
         """What has no name, or not the one that you said: the model on this Mac that looks at pictures finds it.
@@ -2230,6 +2250,17 @@ class Dive:
                 return f"refused: nobody gave you the address {address}. {DOUBTED}"
         return ""
 
+    def _quits_another(self, move, in_front):
+        """After "close WhatsApp" the app behind it is in front, and cmd+q would quit that one. Nobody named it. A big
+        model that writes the name of an app does mean it: "close all but WhatsApp"."""
+        if move.verb != "quit" or not (in_front or self.small):
+            return ""
+        app = self.d.hands.app_name(move.text, exact=True) or move.text
+        meant = self.d.phrases.apps_in(" ".join([self.goal, *self.d.notes]))
+        if not meant or app in meant or f"open {app}" in self.route:
+            return ""
+        return f"refused: this quits {app}, and the owner named {' and '.join(sorted(meant))}. {BY_NAME}"
+
     def _did_its_work(self, el):
         """A button that already changed something. Without this a cart fills up: each time it is a new screen."""
         return el.role == "button" and el.label in self.worked and not ONCE_MORE & set(_simple(el.label).split())
@@ -2279,9 +2310,10 @@ class Dive:
         el, self.certain = None, ""
         try:
             self.d.find_places(move)
-            self.d.what_quits(move)
+            in_front = self.d.what_quits(move)
             el = self.d.screen.find(move.id) if move.id is not None else None
-            wrong = self._made_up(move) or (self._in_circles(move, el) if self.d.acting else "")
+            wrong = self._made_up(move) or self._quits_another(move, in_front)
+            wrong = wrong or (self._in_circles(move, el) if self.d.acting else "")
             pressed = el and self.d.acting and not wrong and move.verb in ("click", "double")
             self.looked = (el, self.d.close_up(el)) if pressed else (None, b"")
             good, note = (False, wrong) if wrong else self.d.move(move)

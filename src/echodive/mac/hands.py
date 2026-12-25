@@ -13,11 +13,13 @@ from ..core.screen import FIELDS, PLACES, Element
 from ..core.words import nearest, number, only_place, same_words, value_of
 from . import apps, ax, dialogs, eyes, ocr, speech
 from .keyboard import Keyboard
-from .sonar import Sonar, front_window, holds, keys_of, name_of, shown, under
+from .sonar import Sonar, front_window, holds, keys_of, name_of, shown, under, windows_of
 
 MARK = 0x4543484F  # tags our own events, so they are not mistaken for yours
 APP_OPENS, APP_DRAWS, PAGE_DRAWS = 5.0, 0.4, 1.0  # seconds
-APP_QUITS = 5.0  # seconds. An app that is still there then is asking something
+# Seconds after which an app that was asked to quit will not do more. Its windows may stay, a new one may come with a
+# question, or all are gone: WhatsApp then goes on unseen for 20 seconds, and for you it has quit.
+APP_QUITS = {"open": 5.0, "asks": 1.0, "closed": 0.5, "unseen": 3.0}
 NO_WINDOW = 1.5  # seconds before an app that is in front is taken as open, also without a window
 CHANGES, AFTER_A_CHANGE = 0.4, 0.06  # how long to wait for a window to answer a press, and then to draw it
 SLIDES, STEPS = 0.7, 40  # seconds that a slider may need to say its new value, and the most small steps to it
@@ -38,6 +40,7 @@ class MacHands:
         self.before = None  # signs of the window just before the last press
         self.stopping = threading.Event()  # that of the move under way
         self.clicked, self.marked = None, False  # what we clicked last, and is all the text in a field marked
+        self.leaving = set()  # the programs that quit last and were not finished yet
 
     # eyes
     def look(self):
@@ -477,24 +480,32 @@ class MacHands:
             time.sleep(0.05)
         self.drawn = time.monotonic() + APP_DRAWS
 
-    @staticmethod
-    def quit(target):
+    def quit(self, target):
         """As its own menu does it, so the app saves or asks what it has to. Returns when it is gone, and what to say
-        when there was nothing to quit."""
+        when there was nothing to quit or when nobody can see whether it did."""
         found = apps.open_as(target)
         pids = {int(app.processIdentifier()) for app in found}
         if not found:
             return f"{target} was not open"
         if pids & apps.we_run_in():
             raise RuntimeError(f"Echodive runs in {target} and would end with it. Quit that one yourself")
+        before, start, state, since = windows_of(pids), time.monotonic(), "", 0.0
+        without = "closed" if before or pids <= self.leaving else "unseen"  # on another desktop, or it never had one
         for app in found:
             app.terminate()
-        end = time.monotonic() + APP_QUITS
         while not all(map(apps.is_gone, pids)):
-            if time.monotonic() > end:
-                raise RuntimeError(f"{target} is still open. It may be asking you something")
+            there, last, now = windows_of(pids), state, time.monotonic()
+            state = "asks" if there - before else "open" if there else without
+            since = since if state == last else now
+            if now - since > APP_QUITS[state] or now - start > 2 * APP_QUITS["open"]:
+                break
             time.sleep(0.03)
-        return None
+        else:
+            return None
+        if there:
+            raise RuntimeError(f"{target} is still open. It may be asking you something")
+        self.leaving = pids
+        return None if state == "closed" else f"{target} was asked to quit. I see no window of it here"
 
     def _in_front(self, target):
         from AppKit import NSWorkspace

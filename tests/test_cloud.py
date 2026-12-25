@@ -426,6 +426,43 @@ def test_whatever_quits_the_app_is_the_same_move(desk, answer):
     assert d.hands.did == [("quit", "Notes")] and not d.hands.asked and len(d.brain.prompts) == 1
 
 
+@pytest.mark.parametrize("answer", ["press cmd+q", "Notes > Quit Notes"])
+def test_the_app_behind_the_one_you_named_is_not_quit(desk, answer):
+    """After "close WhatsApp" another app is in front, and cmd+q would quit that one."""
+    d = desk("", app="Notes", page="Courses")
+    d.brain.turns = [[(answer if " > " not in answer else f"click {number(d, answer)}") + "\nend"], ["end"]]
+    d.dive("can you close WhatsApp?")
+    assert d.hands.did == [] and not d.hands.asked
+    assert "quit Notes: refused: this quits Notes, and the owner named WhatsApp." in d.brain.prompts[1]
+
+
+@pytest.mark.parametrize(
+    "said, answers, did",
+    [
+        ("close all but Notes", ["quit Mail", "end"], [("quit", "Mail")]),  # it wrote the name, so it means that one
+        ("get rid of WhatsApp", ["open WhatsApp", "press cmd+q\nend"], [("open", "WhatsApp"), ("quit", "WhatsApp")]),
+        ("I need no Notes any more", ["press cmd+q\nend"], [("quit", "Notes")]),
+    ],
+)
+def test_what_you_did_mean_is_quit(desk, said, answers, did):
+    d = desk(*answers, app="Notes", page="Courses")
+    d.dive(said)
+    assert d.hands.did == did
+
+
+def test_a_lesson_quits_what_you_quit_then(desk):
+    d = desk("end", app="Notes", page="Courses")
+    d.log.teach("make room for Notes", ["open Mail", "press cmd+q", "open Notes"])
+    d.dive("make room for Notes")
+    assert d.hands.did == [("open", "Mail"), ("quit", "Mail"), ("open", "Notes")]
+
+
+def test_a_small_model_only_quits_what_you_named(diver):
+    d = diver([["quit Mail"], ["quit WhatsApp"]], PretendDesk("Notes"), driver="local")
+    d.dive("could you maybe close WhatsApp for me")
+    assert d.hands.did == [("quit", "WhatsApp")]
+
+
 def test_an_early_answer_keeps_the_numbers_of_its_own_menus(desk):
     d, names = desk("click 1001\nend", "end"), ["Window > Zoom", "Window > Minimize"]
     d.hands.commands = lambda screen: [Element(1001 + n, "command", name) for n, name in enumerate(names)]

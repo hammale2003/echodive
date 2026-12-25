@@ -15,6 +15,12 @@ class Point:
         self.y = self.height = y
 
 
+def shown(pid, window, name="Notes", layer=0, width=800, height=600):
+    """What macOS says about one window on the screen."""
+    return {"kCGWindowLayer": layer, "kCGWindowOwnerPID": pid, "kCGWindowNumber": window, "kCGWindowOwnerName": name,
+            "kCGWindowBounds": {"X": 0, "Y": 0, "Width": width, "Height": height}}  # fmt: skip
+
+
 def node(role, title="", box=(10, 10, 50, 20), children=(), **more):
     a = {"AXRole": role, "AXTitle": title, "AXPosition": AXValueRef(1, Point(*box[:2])),
          "AXSize": AXValueRef(2, Point(*box[2:])), "AXChildren": list(children)}  # fmt: skip
@@ -28,6 +34,10 @@ class World:
         self.under = None  # what is under the mouse
         self.mouse = 400, 300
         self.may_see = False  # did you allow pictures of the screen
+
+    def windows(self):
+        """The top one first."""
+        return [shown(7, 1, self.name)]
 
 
 def install(world):
@@ -62,9 +72,7 @@ def install(world):
             raise AttributeError(name)
 
     q = Quartz("Quartz")
-    q.CGWindowListCopyWindowInfo = lambda *a: [{
-        "kCGWindowLayer": 0, "kCGWindowOwnerPID": 7, "kCGWindowNumber": 1, "kCGWindowOwnerName": world.name,
-        "kCGWindowBounds": {"X": 0, "Y": 0, "Width": 800, "Height": 600}}]  # fmt: skip
+    q.CGWindowListCopyWindowInfo = lambda *a: world.windows()
     q.CGEventCreateKeyboardEvent = lambda s, code, down: {"key": code, "down": down}
     q.CGEventCreateMouseEvent = lambda s, kind, at, b: {"at": (at.x, at.y)}
     q.CGEventCreateScrollWheelEvent = lambda *a: {"scroll": a[-1]}

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.14.2
+
+- Fixed: "close WhatsApp" could quit another app. WhatsApp closes its window at once, but its program goes on for 20
+  seconds. Echodive took it for open, tried again, and quit the app behind it. Now an app has quit when its windows are
+  gone: 1 to 2 s, before 33. And cmd+q or a Quit command never quits another app than the one you named.
+- Fixed: with only the model on your Mac, "close WhatsApp" pressed something in the window in front when WhatsApp was
+  behind it. Now the model is asked whether the app that you name has to end. It says so for 62 of 65 sentences in 14
+  languages, and for none of 112 others, such as "close the chat in WhatsApp".
+- Changed: when an app asks something before it quits, such as to save a letter, you hear it after 1 second, before 5.
+
 ## 0.14.1
 
 - Changed: it only asks before what nobody can undo: to send, publish, pay, delete, leave a group, or agree to something

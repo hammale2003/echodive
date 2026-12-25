@@ -1189,6 +1189,37 @@ SAID: I am looking for a horse film. => yes
 SAID: Where is the word horse in this text? => yes"""
 
 
+# "Close WhatsApp" while another window is in front. It is only asked when you name an app of this Mac. With a 4B model
+# on 177 sentences in 14 languages, 62 of the 65 that ask for it quit the app, and none of the 112 others does. It takes
+# 0.03 s. "Close all but Slack" must never close Slack.
+QUITS = """The owner of a Mac speaks, in any language, and names an app. Do they want the whole app to end: to quit \
+it, to close it, to be rid of it for now? Answer no when they want anything else: to open, use, hide, mute or delete \
+it, to change a setting of it, to close only a window, a tab, a chat or a mail in it, to end a call in it, or to keep \
+it open and close all others.
+
+SAID: Could you close Slack? => yes
+SAID: Open Slack. => no
+SAID: Close the chat with Tom in Slack. => no
+SAID: Ferme Spotify. => yes
+SAID: Mute Slack. => no
+SAID: Do not close Slack. => no
+SAID: Delete Slack. => no
+SAID: Shut Zoom, I am done with it. => yes
+SAID: Share it with Slack. => no
+SAID: Is Slack still open? => no
+SAID: Slack bitte schließen. => yes
+SAID: Log out of Slack. => no
+SAID: Close this page but leave Slack open. => no
+SAID: Ferme tout sauf Slack. => no
+SAID: Hide Zoom. => no
+SAID: Close the window of Zoom. => no
+SAID: Stop Spotify, please. => yes
+SAID: Restart Zoom. => no
+SAID: Ferme ce message dans Slack. => no
+SAID: Leg auf in Zoom. => no
+SAID: Cierra Zoom. => yes"""
+
+
 DOES = """The owner of a Mac speaks, in any language, and the Mac clicks on something for them. What does that \
 click do? Answer with one word:
 opens, shows, selects, plays, moves, changes, undoes, writes, sends (also replies), publishes (also shares), buys \

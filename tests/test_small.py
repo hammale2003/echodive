@@ -91,6 +91,46 @@ def test_a_no_sends_nothing(small):
     assert not d.hands.told and d.hands.message == "I am late."
 
 
+def test_an_app_behind_this_one_is_closed(small):
+    d = small("Notes", "Courses", quits={"close WhatsApp?"}, picks={"close WhatsApp?": "Delete"})
+    assert d.dive("Can you close WhatsApp?") == "Quit: WhatsApp"
+    assert d.hands.did == [("quit", "WhatsApp")] and not d.hands.asked
+
+
+def test_practice_closes_no_app(small):
+    d = small("Notes", "Courses", quits={"close WhatsApp"})
+    d.cfg["mode"] = "practice"
+    assert "WhatsApp" in d.dive("close WhatsApp") and not d.hands.did
+
+
+@pytest.mark.parametrize("said, quits", [
+    ("close the chat with Lina in WhatsApp", set()),  # the model says that this is something else
+    ("close Mail with WhatsApp", {"close Mail with WhatsApp"}),  # which one?
+    ("close this", {"close this"}),  # no app is named
+])  # fmt: skip
+def test_no_other_app_is_closed(small, said, quits):
+    d = small("Notes", "Courses", quits=quits)
+    d.dive(said)
+    assert not [what for what in d.hands.did if what[0] == "quit"]
+
+
+def test_the_finder_is_always_open_so_its_window_is_closed(small):
+    d = small("Finder", quits={"close the Finder"}, picks={"close the Finder": "File > Close Window"})
+    d.dive("close the Finder")
+    assert d.hands.did == [("click", "File > Close Window")]
+
+
+def test_without_an_answer_no_app_is_closed(small):
+    d = small("Notes", "Courses", quits={"close WhatsApp"})
+
+    def broken(*_, **__):
+        raise BrainError("the model has stopped")
+
+    d.brain.ask = broken
+    d.dive("close WhatsApp")
+    assert not d.hands.did
+
+
 def test_opening_a_conversation_writes_nothing(small):
     said = "open the conversation with Yanis"
     d = small("WhatsApp", whom={said: "Yanis"}, sought={said: "Yanis"}, ways=theirs("Yanis"))

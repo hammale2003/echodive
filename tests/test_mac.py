@@ -6,7 +6,7 @@ import sys
 from types import SimpleNamespace
 
 import pytest
-from fake_macos import World, install, node
+from fake_macos import World, install, node, shown
 
 import echodive.mac
 from echodive.config import defaults
@@ -669,23 +669,85 @@ def test_opening_an_app_waits_no_longer_than_it_needs(world, hands, monkeypatch)
     assert 1.5 < clock[0] < 1.8
 
 
-def test_an_app_is_quit_as_its_own_menu_does_it(hands, monkeypatch):
-    H, clock, left, asked = sys.modules[type(hands).__module__], [0.0], {7: 0.4, 8: 99}, []
-    app = lambda pid: SimpleNamespace(processIdentifier=lambda: pid, terminate=lambda: asked.append(pid))  # noqa: E731
+@pytest.fixture
+def leaves(world, hands, monkeypatch):
+    """An app that is asked to quit. `ends`: when its program ends. `windows`: which it shows from what second on."""
+    H, clock, asked = sys.modules[type(hands).__module__], [0.0], []
+    now = SimpleNamespace(ends=99, windows={0: ()})
+    app = SimpleNamespace(processIdentifier=lambda: 8, terminate=lambda: asked.append(clock[0]))
     monkeypatch.setattr(H.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
     monkeypatch.setattr(H.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(H.apps, "is_gone", lambda pid: clock[0] >= left[pid])
+    monkeypatch.setattr(H.apps, "is_gone", lambda pid: clock[0] - asked[0] >= now.ends)
     monkeypatch.setattr(H.apps, "we_run_in", lambda: {1, 9})
-    monkeypatch.setattr(
-        H.apps, "open_as", lambda name: {"Mail": [app(7)], "Notes": [app(8)], "Terminal": [app(9)]}.get(name, [])
-    )
-    assert hands.quit("Mail") is None and 0.4 <= clock[0] < 0.5  # no longer than it needs
+    monkeypatch.setattr(H.apps, "open_as", lambda name: [app] if name == "WhatsApp" else [])
+
+    def windows():
+        since = clock[0] - (asked[0] if asked else clock[0])
+        mine = now.windows[max(second for second in now.windows if second <= since)]
+        # A question may stand above the normal windows, and an icon in the menu bar is no window.
+        above = [shown(8, number, "WhatsApp", layer=8 * (number > 1)) for number in mine]
+        return [*above, shown(8, 50, "WhatsApp", 25, 30, 24), shown(7, 60, "System Settings")]
+
+    def quit(ends, windows):
+        now.ends, now.windows = ends, windows
+        start = clock[0]
+        try:
+            return hands.quit("WhatsApp"), round(clock[0] - start, 1)
+        except RuntimeError as e:
+            return str(e), round(clock[0] - start, 1)
+        finally:
+            now.asked = len(asked)
+            asked.clear()
+
+    world.windows, now.quit, now.clock = windows, quit, clock
+    return now
+
+
+ASKS_YOU = "WhatsApp is still open. It may be asking you something"
+UNSEEN = "WhatsApp was asked to quit. I see no window of it here"
+
+
+@pytest.mark.parametrize(
+    "ends, windows, said, seconds",
+    [
+        (0.4, {0: [1]}, None, 0.4),  # no longer than it needs
+        (0.3, {0: []}, None, 0.3),
+        (20, {0: [1], 0.2: []}, None, 0.7),  # WhatsApp closes its window at once and goes on for 20 seconds
+        (99, {0: [1]}, ASKS_YOU, 5),  # a letter that is not saved
+        (99, {0: [1], 0.2: [1, 2]}, ASKS_YOU, 1.2),  # it shows a question, so nobody has to wait for more
+        (99, {0: [1], 0.2: [], 0.4: [3]}, ASKS_YOU, 1.4),  # first it closes its window, and then it asks
+        (20, {0: []}, UNSEEN, 3),  # its windows are on another desktop, or it has none
+        (99, {n / 2: [1, 2] if n % 2 else [1] for n in range(99)}, ASKS_YOU, 10),  # that would never end
+    ],
+)
+def test_an_app_has_quit_when_its_windows_are_gone(leaves, ends, windows, said, seconds):
+    text, took = leaves.quit(ends, windows)
+    assert text == said and seconds - 0.05 <= took <= seconds + 0.15 and leaves.asked == 1
+
+
+@pytest.mark.parametrize("windows", [{0: [1], 0.2: []}, {0: []}])
+def test_quitting_an_app_twice_does_not_wait_for_what_it_does_unseen(leaves, windows):
+    assert leaves.quit(20, windows)[0] in (None, UNSEEN)
+    text, took = leaves.quit(20, {0: []})
+    assert text is None and took < 0.7
+    assert leaves.quit(99, {0: [1]})[0] == ASKS_YOU  # it was opened again, so now it counts again
+
+
+def test_what_cannot_be_quit(leaves, hands, monkeypatch):
     assert hands.quit("Safari") == "Safari was not open"
-    with pytest.raises(RuntimeError, match="Notes is still open. It may be asking you something"):
-        hands.quit("Notes")  # a letter that is not saved
-    with pytest.raises(RuntimeError, match="Echodive runs in Terminal"):
-        hands.quit("Terminal")
-    assert asked == [7, 8]  # that one was not asked to quit
+    monkeypatch.setattr(sys.modules[type(hands).__module__].apps, "we_run_in", lambda: {1, 8})
+    text, took = leaves.quit(0, {0: [1]})
+    assert text.startswith("Echodive runs in WhatsApp") and not leaves.asked and took == 0
+
+
+def test_the_front_window_is_a_normal_one_that_is_not_ours(world, hands):
+    from echodive.mac.sonar import front_window
+
+    ours, bar = shown(os.getpid(), 1, "Echodive"), shown(7, 2, "Clock", 25)
+    world.windows = lambda: [bar, ours, shown(7, 3, "Icon", 0, 40, 40), shown(8, 4, "Mail"), shown(9, 5, "Safari")]
+    assert front_window() == (8, "Mail", 4, (0, 0, 800, 600))
+    world.windows = list
+    assert front_window() == (None, "Desktop", 0, None)
 
 
 def test_what_runs_now_and_what_we_run_in():
