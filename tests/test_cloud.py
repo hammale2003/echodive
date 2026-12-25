@@ -88,6 +88,60 @@ def test_when_nothing_changed_it_is_asked_once_more(desk):
     assert d.hands.did == [("click", "Mute (m)")]  # not pressed again: it may be a switch
 
 
+PLAIN, OTHER_ICON, MOUSE_OVER_IT = bytes(48), bytes(40) + b"\xc8" * 8, b"\x0c" * 48
+
+
+@pytest.mark.parametrize("after, sees, told, questions", [
+    (OTHER_ICON, True, "Done: Mute (m)", 1),
+    (MOUSE_OVER_IT, True, "Mute (m). I see no change in the window.", 2),
+    (PLAIN, True, "Mute (m). I see no change in the window.", 2),
+    (OTHER_ICON, False, "Mute (m). I see no change in the window.", 2),  # you switched the pictures off
+])  # fmt: skip
+def test_a_button_that_looks_different_did_something(desk, after, sees, told, questions):
+    """When a voice message plays, no name in the window changes. Only its "play" becomes "pause"."""
+    d = desk("")
+    d.cfg["see"] = sees
+    d.brain.turns = [[f"click {number(d, 'Mute (m)')}\nend"], ["end"]]
+    d.hands.close_up = lambda screen, el: after if d.hands.did else PLAIN
+    assert d.dive("quiet please") == told and len(d.brain.prompts) == questions
+    assert d.hands.did == [("click", "Mute (m)")]
+
+
+def test_a_window_may_answer_late(desk, monkeypatch):
+    """It is looked at once more before the brain is asked a second time."""
+    monkeypatch.setattr("echodive.core.diver.GROWS", 1.0)
+    d, pressed = desk(""), []
+    d.brain.turns = [[f"click {number(d, 'Mute (m)')}\nend"], ["end"]]
+    look, click = d.hands.look, d.hands.click
+
+    def late():
+        screen = look()
+        if pressed and time.monotonic() - pressed[0] > 0.15:
+            screen.elements.append(Element(300, "button", "Unmute (m)"))
+        return screen
+
+    d.hands.look = late
+    d.hands.click = lambda *a: (click(*a), pressed.append(time.monotonic()))[0]
+    assert d.dive("quiet please") == "Done: Mute (m)" and len(d.brain.prompts) == 1
+
+
+def test_without_a_close_look_it_only_says_less(desk, capsys):
+    def broken(screen, el):
+        raise RuntimeError("the window is gone")
+
+    d = desk("")
+    d.hands.close_up = broken
+    d.brain.turns = [[f"click {number(d, 'Mute (m)')}\nend"], ["end"]]
+    assert d.dive("quiet please") == "Mute (m). I see no change in the window."
+    assert "the window is gone" in capsys.readouterr().out
+
+
+def test_a_button_that_you_name_is_looked_at_as_well(desk):
+    d = desk("nothing")
+    d.hands.close_up = lambda screen, el: OTHER_ICON if d.hands.did else PLAIN
+    assert d.dive("Mute (m)") == "Done: Mute (m)" and d.brain.prompts == []
+
+
 def test_a_window_that_grows_is_a_change():
     small, big = (Screen("Post", 1, "Inbox", bounds=(0, 0, w, 600)) for w in (800, 1600))
     assert big.news(small) == ["the window, now 1600 x 600, before 800 x 600"] and big.facts() != small.facts()
@@ -362,6 +416,14 @@ def test_enter_asks_when_you_clicked_in_the_message_meanwhile(diver):
     d.hands.focus = "Message"
     d.act("press return")
     assert len(d.hands.asked) == 1
+
+
+@pytest.mark.parametrize("answer", ["quit Notes", "press cmd+q", "press command+Q !", "Notes > Quit Notes"])
+def test_whatever_quits_the_app_is_the_same_move(desk, answer):
+    d = desk("", app="Notes", page="Courses")
+    d.brain.turns = [[(answer if " > " not in answer else f"click {number(d, answer)}") + "\nend"]]
+    assert d.dive("can you get rid of this app?") == "Quit: Notes"
+    assert d.hands.did == [("quit", "Notes")] and not d.hands.asked and len(d.brain.prompts) == 1
 
 
 def test_an_early_answer_keeps_the_numbers_of_its_own_menus(desk):

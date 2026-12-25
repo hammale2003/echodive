@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.14.1
+
+- Changed: it only asks before what nobody can undo: to send, publish, pay, delete, leave a group, or agree to something
+  in your name. Of 76 harmless presses with names such as "OK", "Confirm" or "Install", 73 asked before, and 5 do now.
+- Changed: to quit an app needs no question. "Quit WhatsApp" is done at once, as its own menu does it, so the app still
+  asks you about what is not saved. Before, "Force Quit" could be pressed for it. "Restart" and "Shut Down" still ask.
+- New: it knows what a button does in any language. The model on your Mac reads its name, in 0.04 s. So "Senden",
+  "Comprar ahora" and "حذف" ask first. Of 145 presses that must ask, 143 do now, before 70.
+- Changed: the question comes on a small card at the top of the screen, no longer in a grey window. Your app stays in
+  front.
+- Changed: "yes", "okay" or "vas-y" is enough to allow. Before, you had to say more, such as "yes, send it".
+- New: after a press it also looks at the button itself. So it sees that a voice message plays. Before, it said "I see
+  no change" and pressed something else.
+- Fixed: after "Teach by showing", chosen by mistake, your orders went nowhere. Now an order ends a lesson that is still
+  empty. When it has steps already, you hear how to finish it.
+- Fixed: "quit", "exit" and "pause" were often written down as "quite", "exist" and "pose". Spoken with a French accent,
+  31 of 52 are right now, before 20. With an English voice, 50 of 52, before 45.
+
 ## 0.14.0
 
 - Changed: no more "Echodive" before each order while a video or music plays. Click the round button and talk. Of 44

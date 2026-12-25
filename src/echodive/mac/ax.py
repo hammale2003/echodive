@@ -96,12 +96,12 @@ def all_text(el):
     return text[:LONGEST] if isinstance(text, str) else ""
 
 
-def read(el):
+def read(el, names=ATTRS):
     """Many attributes in one call, which is far faster than one by one."""
-    err, values = AS.AXUIElementCopyMultipleAttributeValues(el, ATTRS, 0, None)
+    err, values = AS.AXUIElementCopyMultipleAttributeValues(el, names, 0, None)
     if err != 0 or values is None:
         return {}
-    return {n: v for n, v in zip(ATTRS, values, strict=False) if v is not None and not _is_error(v)}
+    return {n: v for n, v in zip(names, values, strict=False) if v is not None and not _is_error(v)}
 
 
 def _is_error(v):

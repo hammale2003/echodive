@@ -35,7 +35,8 @@ def notes():
     ("abre Safari", "open Safari"), ("open the Mail app", "open Mail"), ("lance Chrome", "open Google Chrome"),
     ("open YouTube", "open https://www.youtube.com"), ("Go to wikipedia.org.", "open https://wikipedia.org"),
     ("go to lemonde.fr/Culture", "open https://lemonde.fr/Culture"), ("scroll down", "scroll down"),
-    ("press cmd+t", "press cmd+t"),
+    ("press cmd+t", "press cmd+t"), ("Quit Chrome.", "quit Google Chrome"), ("exit Safari", "quit Safari"),
+    ("quitte l'application Notes", "quit Notes"), ("close the Mail app", "quit Mail"),
     ("Search for lofi music on YouTube", "open https://www.youtube.com/results?search_query=lofi+music"),
     ("search Google for rock and roll", "open https://www.google.com/search?q=rock+and+roll"),
     ("cherche la mosquée bleue sur Wikipédia",
@@ -43,6 +44,8 @@ def notes():
     # not one move, not sure, or not known
     ("open Mail and write to Sam", None), ("open the last mail", None), ("open Pinterest", None),
     ("open invoice.pdf", None), ("search for Sam in Mail", None), ("delete Safari", None), ("YouTube", None),
+    # a site is a page, the Finder is always open, and "close Safari" may be its window
+    ("quit YouTube", None), ("quit the Finder", None), ("close Safari", None), ("exit full screen", None),
 ])  # fmt: skip
 def test_one_move_without_a_model(phrases, said, move):
     found = phrases.move(said)
@@ -81,6 +84,8 @@ def test_a_search_stays_on_the_site_in_front(phrases):
      ["Ouvre Safari", "Ajoute les chaussures au panier, puis ouvre Notes"]),
     ("abre Safari y busca gatos", ["abre Safari", "busca gatos"]),
     ("open YouTube in Chrome", ["open Google Chrome", "open YouTube"]),
+    ("Quit Chrome and Safari, then open Notes", ["Quit Chrome", "quit Safari", "open Notes"]),
+    ("open Notes and quit Mail", ["open Notes", "quit Mail"]), ("quit Mail and YouTube", ["quit Mail", "YouTube"]),
     # nothing that code can be sure of
     ("YouTube", ["YouTube"]), ("Home, sweet home", ["Home, sweet home"]),
     ("write open Mail, then send it", ["write open Mail, then send it"]),
@@ -96,6 +101,12 @@ def test_your_own_way_of_saying_it_is_learned_after_two_times(phrases, tmp_path)
     phrases.learn("balance-moi Safari", ["open Safari"])
     assert str(phrases.move("balance-moi Notes")) == "open Notes"
     assert know(tmp_path).leading("balance-moi Mail et écris à Léa") == ["balance-moi Mail", "écris à Léa"]
+
+
+def test_your_own_way_to_quit_is_learned_too(phrases):
+    for _ in range(2):
+        phrases.learn("dégage Safari", ["quit Safari"])
+    assert str(phrases.move("dégage Notes")) == "quit Notes" and phrases.move("dégage YouTube") is None
 
 
 def test_what_meant_two_things_is_left_to_the_model(phrases):

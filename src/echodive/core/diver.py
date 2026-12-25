@@ -29,6 +29,8 @@ from .choose import (
 from .gate import plain
 from .instinct import exactly_named, is_stop, remembered
 from .language import (
+    AT_ONCE,
+    QUITS,
     SAYS,
     WORDS_ONLY,
     YES_OR_NO,
@@ -38,14 +40,16 @@ from .language import (
     grammar,
     lines,
     parse,
+    shortcut,
     words_only,
 )
 from .layout import CONTENT, holds, same_kind, short, sort_of
 from .layout import words as words_of
 from .lesson import THINK, Lesson, name_step, parts, quote, read_step, without_words
 from .logbook import Logbook
-from .meaning import APP, DO, DO_IT, FIND, LONG_TEXT, NO, ONLY_YES, OTHER, Meaning, before
+from .meaning import APP, DO, DO_IT, FIND, LONG_TEXT, NO, OTHER, Meaning, before
 from .phrases import Find, Phrases, host_of, to_find, to_open
+from .picture import looks_new
 from .question import Question
 from .screen import CLOCK, CLOSE_WINDOW, FIELDS, PLACES, Screen
 from .sight import Sight
@@ -65,7 +69,8 @@ WRITTEN = "refused: that text is already in this field. Go on with the next step
 NO_MOVE = "not done, this is no valid move"
 CHANGED = ". Now on the map: "
 MOVES_FOCUS = ("tab", "shift+tab", "cmd+a")  # these leave the window as it was
-CERTAIN = ("set", "show")  # the slider itself says where it is, and pointing at something changes nothing
+# The slider itself says where it is, pointing at something changes nothing, and an app that quit is gone.
+CERTAIN = ("set", "show", "quit")
 LOOKS = ("read", "scroll", "show", "wait")  # to know more, before an answer. No window has to show that they worked
 FEW = 4  # a window with fewer readable things than this shows a drawing, a game or a page that macOS cannot describe
 LOADING = "The model on this Mac is still loading. Until then, say “Echodive” first"
@@ -82,6 +87,8 @@ SOMETHING_NEW = "make something new to write in"  # asked of the model on this M
 SEND_IT = "send it"
 FRESH = 1.0  # seconds that a look at the screen stays good when nothing seems to have moved
 SHORT = 6  # words. A longer sentence that is no order cannot be the name of a button either
+OF_THE_MAC = "Apple > "  # so its menu is called in every language
+PASSES_ON = 120  # seconds after "Forward" in a chat, where the next "Forward" sends
 REMEMBERS = 300  # seconds that "do it again" and "not that one" may be about what was asked before
 CORRECTS, MOST_CORRECTING = 60, 12  # seconds after an order, and words, that may correct it without being an order
 TRY_AGAIN = 30  # seconds before a model that did not start is asked again to read ahead
@@ -97,6 +104,7 @@ PAGE_LOADS = 10  # seconds a page may take before its links are given up
 PAGE_CALMS = 4  # seconds that a big model waits at most for a page that keeps growing
 STILL = 2.5  # seconds without anything new, and a page is complete
 UNSURE = "pressed, but the app did not confirm it. Look at the map before pressing again"
+LESSON = "You are showing me a task. Choose “Finish the lesson” in the menu, or say “stop” to forget it."
 HOW_TO_NAME = """Lesson finished. Now say in one sentence what you did, with the same words you typed.
 
 For example: write to Sam that I am late
@@ -133,6 +141,11 @@ def _one_more(pressed, new, guess):
     """ "Play the video" opened one, and what is new are only more videos. After a guess they must be more alike: the
     right thing may be a page further on the same site."""
     return bool(pressed) and (same_kind(pressed, new) or not guess and sort_of(pressed) == sort_of(new))
+
+
+def _quit_it(app, note):
+    """What you are told: the app is gone, was not open, or is still there."""
+    return f"Quit: {app}" if note == "done" else f"{note.removeprefix('failed: ')}."
 
 
 def nothing_written(el):
@@ -186,6 +199,7 @@ class Diver:
         self.last_result = ""
         self.last_proof = ""  # the words on screen that showed the last dive worked
         self.approved = []  # what the owner already allowed in this dive
+        self.passing_on = "", 0.0  # the chat app where "Forward" was pressed, and when
         self.typed = []  # in this dive, only to show it when asking. Never saved
         self.went_to = ""  # the conversation or note that this dive opened to write in, for the same question
         self.done, self.plan = [], []  # steps of this dive in plain words: behind us, and known ahead
@@ -421,11 +435,11 @@ class Diver:
     def meaning(self, question, said):
         def by_words():
             answer = yes_or_no(said)
-            return OTHER if answer is None else NO if not answer else DO_IT if len(said.split()) > 1 else ONLY_YES
+            return OTHER if answer is None else DO_IT if answer else NO
 
         meaning = self._understand(lambda model: model.answer(question.short, said), by_words)
         # A list of words may refuse, never allow: "no" stays no, whatever a model makes of it.
-        return NO if meaning in (DO_IT, ONLY_YES) and yes_or_no(said) is False else meaning
+        return NO if meaning == DO_IT and yes_or_no(said) is False else meaning
 
     def cut(self, goal, whole=True, think=False):
         """The steps of a request. Code knows the apps and sites that it opens first (see phrases.py). The model on
@@ -497,9 +511,9 @@ class Diver:
         return self.log.exact(goal, worked=self.small)
 
     def sure(self, step):
-        """An app or a site that this Mac knows: opening it is harmless, and needs no look and no model."""
+        """An app or a site that this Mac knows: to open or to quit it is harmless, and needs no look and no model."""
         move = None if isinstance(step, (Find, Perhaps)) else self.phrases.move(step)
-        return bool(move) and move.verb == "open"
+        return bool(move) and move.verb in AT_ONCE
 
     @property
     def next_order(self):
@@ -606,7 +620,16 @@ class Diver:
     def _name_the_app(self, move):
         if move.verb == "open" and ":" not in move.text:
             move.text = self.phrases.where(move.text) or self.phrases.where(move.text, close=True) or move.text
+        elif move.verb == "quit":
+            move.text = self.hands.app_name(move.text) or move.text
         return move
+
+    def what_quits(self, move):
+        """cmd+q, and the Quit command of a menu in any language, quit the app in front. That is done in one way."""
+        el = self.screen.find(move.id) if move.verb == "click" else None
+        keys = self.hands.keys_of(el) if el and el.role in ("command", "menuitem") else ""
+        if shortcut(move.text if move.verb == "press" else keys) == QUITS:
+            move.verb, move.id, move.text, move.risky = "quit", None, self.screen.app, False
 
     def tell(self, text):
         """A new goal, a note for the dive that is already running, or stop."""
@@ -647,7 +670,8 @@ class Diver:
         return "Do the task now, then choose Finish the lesson. Esc Esc forgets it."
 
     def _end_lesson(self):
-        lesson, self.lesson = self.lesson, None
+        with self.lock:
+            lesson, self.lesson = self.lesson, None
         if lesson:
             self.status = "ready" if self.on else "off"
             self.busy.release()
@@ -694,6 +718,10 @@ class Diver:
     def _alone(self, job, wait=0):
         if not self.on:
             return OFF
+        if self.lesson and self.lesson.empty:
+            self._end_lesson()  # you showed nothing, so what you ask for comes first
+        if self.lesson:
+            return LESSON
         if not self.busy.acquire(timeout=wait):
             return "Echodive is already in a dive."
         try:
@@ -775,6 +803,8 @@ class Diver:
             self.aimed_at = _same_words(said)
             if show and el:
                 self.hands.point(el)
+            if el and self.listens and gate.may_act(el, screen):
+                self._does(el)
             return
         if clear or len(self.phrases.leading(said)) > 1 and not self.phrases.leading(said)[-1]:
             return
@@ -824,6 +854,8 @@ class Diver:
         self.aimed_at = _same_words(said)
         if show:
             self.hands.point(choice.element)
+        if gate.may_act(choice.element, screen):
+            self._does(choice.element)
 
     def _opens_all(self, said):
         """Is it all apps and sites? Then a short silence is enough to go."""
@@ -899,6 +931,14 @@ class Diver:
                     screen.picture.grid = getattr(brain, "grid", 0)
                 self.shown = screen.picture
         return screen
+
+    def close_up(self, el):
+        """What this one thing looks like now, when you allow pictures."""
+        try:
+            return self.hands.close_up(self.screen, el) if self.cfg["see"] else b""
+        except Exception as e:  # it only makes the report better
+            print("eyes:", e, flush=True)
+            return b""
 
     def first_question(self, goal, screen, brain):
         self.with_picture(screen, brain)
@@ -1028,9 +1068,10 @@ class Diver:
     def move(self, m):
         """Check one move and do it. Returns (worked, note)."""
         screen = self.screen
+        self.what_quits(m)
         self._name_the_app(m)  # before the gate, so a nickname cannot hide a password app
         there = self._keys_go_there(m, screen)
-        verdict, why = gate.check(m, screen, self.goal, self._written_in(m, screen, there), self.cfg["ask"])
+        verdict, why = self.verdict(m, screen, self._written_in(m, screen, there))
         if verdict == gate.NO:
             return False, f"refused: {why}"
         el = screen.find(m.id) if m.id is not None else None
@@ -1059,9 +1100,69 @@ class Diver:
             return False, "the screen changed"
         if self.stopping.is_set() or not self.on:
             return False, "stopped"
+        if verdict == gate.ASK:
+            self.passing_on = "", 0.0  # it went out, so the next "Forward" is about another message
+        elif el and gate.passes_on(screen.app, el):
+            self.passing_on = screen.app, time.monotonic()
         self.status = name
         self.seen_ahead = None, 0.0  # that look is old now
         return True, self._do(m, screen, el) or "done"
+
+    def _command_with(self, m, screen):
+        """What a shortcut does in this app stands in its menus, in whatever language: "Message > Send"."""
+        if m.verb != "press" or gate.is_free(shortcut(m.text)):
+            return None
+        keys = shortcut(m.text)
+        return next((c for c in self.with_menus(screen).commands if self.hands.keys_of(c) == keys), None)
+
+    def verdict(self, m, screen, written_in=None):
+        """May it do that: yes, no, or only when you allow it? And why. The words of gate.py are certain. What they do
+        not know, such as a name in another language, the model on this Mac reads."""
+        does = self._command_with(m, screen)
+        verdict, why = gate.check(m, screen, self.goal, written_in, self.cfg["ask"], does)
+        el = does or screen.find(int(m.text) if m.verb == "drag" else m.id)
+        if el and verdict == gate.ASK and self._is_harmless(el, screen):
+            return gate.OK, ""
+        if verdict in (gate.NO, gate.ASK) or el is None:
+            return verdict, why
+        by_name = does or m.verb in ("click", "double") and gate.may_act(el, screen)
+        if (verdict == gate.LOOK or by_name) and self._is_for_good(el, unclear=verdict == gate.LOOK):
+            return gate.ASK, why or f"the button says “{el.label}”"
+        app, when = self.passing_on
+        if app == screen.app and time.monotonic() - when < PASSES_ON and gate.passes_on(app, el):
+            return gate.ASK, f"“{el.label}” may send it now"
+        return gate.OK, ""
+
+    def _is_harmless(self, el, screen):
+        """A menu command that does the same as cmd+z is "Undo", also when it is called "Undo Delete". In a terminal
+        you are asked about everything, and elsewhere too when you want that."""
+        if self.cfg["ask"] == "always" or plain(screen.app) in gate.TERMINALS:
+            return False
+        return el.role in ("command", "menuitem") and self.hands.keys_of(el) in gate.SAFE_KEYS
+
+    def _is_for_good(self, el, unclear):
+        """May a press on this send, pay, publish or delete something? `unclear`: its name does not tell. "OK" gives a
+        folder its new name, or deletes it, so what you said is read too. Without a model, you are asked."""
+        if not self.listens:
+            return unclear
+        try:
+            if self.acting and not unclear and self.known.ready(("does", el.label)) is None:
+                self.hands.point(el)  # it gets there meanwhile
+            does = "" if unclear else self._does(el)
+            if does == prompts.AGREES:
+                return not gate.you_said(el.label, self.goal)
+            if does == prompts.ENDS:  # a page or an app opens again. The whole Mac is another thing
+                return el.label.startswith(OF_THE_MAC)
+            if does and does != prompts.DEPENDS:
+                return does in prompts.CANNOT_BE_UNDONE
+            written = f'"{short(self.typed[-1], 60)}" is written' if self.typed else "nothing is written yet"
+            thing = f'the button "{el.label}"' if el.label.strip() else "a button without a name"
+            return not self.goal or self._cannot_be_undone(self.goal, f"{thing}, and {written}")
+        except (brains.BrainError, RuntimeError):
+            return unclear
+
+    def _does(self, el):
+        return self.known.get(("does", el.label), lambda: self.model.does(el.label))
 
     def _keys_go_there(self, m, screen):
         """Does a key still go to the field that was written in?"""
@@ -1070,6 +1171,8 @@ class Diver:
     def _written_in(self, m, screen, there):
         """The field where Enter would go now. In a mail or chat app, macOS has to confirm that: a list of
         results, or you, may have moved to the message meanwhile."""
+        if m.verb == "press" and shortcut(m.text).endswith("delete"):  # a letter of a text, or all that is selected
+            return self.hands.cursor(screen)
         return self.last_typed if there or m.verb != "press" or not gate.is_chat(screen.app) else None
 
     def _explain(self, m, el, app, why):
@@ -1084,6 +1187,8 @@ class Diver:
             what = f"Put “{m.text}” in the place of {f'“{m.old}”' if m.old else 'all the text'} in {el.name}"
         elif m.verb == "set":
             what = f"Move the slider “{el.name}” to {m.text}"
+        elif m.verb == "press" and gate.is_chat(app) and shortcut(m.text).endswith("enter"):
+            what = "Send the message"  # and "send it" allows it
         else:
             what = f"{m.verb.capitalize()} {m.text}"
         if (el.name if el else str(m)) in self.approved:
@@ -1123,6 +1228,9 @@ class Diver:
             self.hands.scroll(screen, m.text, *([el] if el else []))
         elif m.verb == "open":
             self.hands.open(m.text)
+        elif m.verb == "quit":
+            note = self.hands.quit(m.text)
+            self.last_typed = None
         elif m.verb == "wait":
             self.stopping.wait(float(m.text))
         if m.verb in ("type", "replace"):
@@ -1148,6 +1256,7 @@ class Dive:
         self.then = ""  # "and send it", when the words before it were a text to write
         self.invented = set()  # addresses that nobody gave
         self.pressed, self.worked = "", set()  # the button of the last move, and those that changed something
+        self.looked = None, b""  # what was pressed last, and what it looked like before
         self.finished = [*before.finished, before.goal] if before and goes_on else []  # earlier steps
         self.reached_goal, self.noted = False, 0
         self.saw_nothing = False  # it pressed the button, and the window stayed as it was
@@ -1250,7 +1359,7 @@ class Dive:
         if words := getattr(self.goal, "words", ""):
             return self.d.phrases.look_for(words, self.new_page) if self.new_page else None
         move = self.d.phrases.move(self.goal, page=self.new_page)
-        return move if move and move.verb == "open" else None
+        return move if move and move.verb in AT_ONCE else None
 
     @property
     def page(self):
@@ -1305,7 +1414,9 @@ class Dive:
         """What needs no look at the result."""
         good, note = self._perform(move)
         self.reached_goal = good
-        return self._practice() if not self.d.acting else f"Done: {self.goal}" if note == "done" else note
+        if not self.d.acting:
+            return self._practice()
+        return self.certain or (f"Done: {self.goal}" if note == "done" else note)
 
     def _fill_the_new_form(self):
         """The last press opened something to write in. The same words may say what goes there."""
@@ -1495,7 +1606,7 @@ class Dive:
         for _ in range(DEEP):
             if el is None:
                 el = self._way(said, screen)
-                if el is None or gate.check(Move("click", el.id), screen)[0] != gate.OK:
+                if el is None or self.d.verdict(Move("click", el.id), screen)[0] != gate.OK:
                     break  # a guess is never a reason to ask you for permission
                 if self.d.chooser.opposite(said, el):
                     self.reached_goal = True
@@ -1661,7 +1772,8 @@ class Dive:
 
     def _watch(self, seconds):
         """Look until the window answers the last move. Returns what is new, and whether anything changed. Your
-        next order makes this shorter: then nobody knows whether it would still have changed."""
+        next order makes this shorter: then nobody knows whether it would still have changed. When a voice message
+        plays, all names stay the same, but its button looks different."""
         before, start, news = self._here(), time.monotonic(), []
         while True:
             self.d.hands.settle()
@@ -1670,7 +1782,8 @@ class Dive:
             self.hurried = self.d.next_order
             enough = waited > (min(seconds, SOON) if self.hurried else seconds)
             if changed or enough or self.d.stopping.is_set() or len(self.d.notes) > self.noted:
-                return news, changed
+                el, looked = self.looked
+                return news, changed or bool(looked) and looks_new(looked, self.d.close_up(el))
 
     def _wait_for_it(self, said):
         """Ask again when the window shows something new."""
@@ -1805,7 +1918,9 @@ class Dive:
             return self._tell(self.answer) or self.certain
         self.hurried = False
         if self.moved:
-            news, changed = self._watch(GROWS)
+            news, changed = self._watch(SOON)
+            if not changed and not self.hurried and not self.d.stopping.is_set():
+                news, changed = self._watch(GROWS - SOON)
         else:  # nothing more to do. After a press without an answer, only what came since counts
             news, changed = [], bool(self.changed if looked_before else self.effect)
         self.seen = news
@@ -1836,7 +1951,7 @@ class Dive:
 
     def _open_at_once(self, move):
         """An app or a site by its name: no need to look first, which takes a second on a big page."""
-        self.d.status = f"opening {move.text}"[:50]
+        self.d.status = f"{'opening' if move.verb == 'open' else 'quitting'} {move.text}"[:50]
         self.d.screen = self.d.screen or Screen("Desktop")
         try:  # "open YouTube, search for YouTube": you are there
             self.reached_goal, note = (True, "done") if move.text == self.new_page else self.d.move(move)
@@ -1847,6 +1962,8 @@ class Dive:
             return self._practice()
         if self.reached_goal:
             self._did(move, None, note)
+        if move.verb == "quit":
+            return _quit_it(move.text, note)
         if note != "done":
             return note
         if "://" not in move.text:
@@ -2076,7 +2193,7 @@ class Dive:
         if move.verb == "click":
             el = self.d.screen.find(move.id)
             return el is None or el.role not in FIELDS
-        return move.verb in ("open", "wait") or move.verb == "press" and move.text not in MOVES_FOCUS
+        return move.verb in (*AT_ONCE, "wait") or move.verb == "press" and move.text not in MOVES_FOCUS
 
     def _in_circles(self, move, el):
         """Why this move is pointless, or an empty string. Small models repeat themselves."""
@@ -2087,7 +2204,7 @@ class Dive:
             if el.value and there and not again:
                 return WRITTEN
             self.wrote.add((el.label, text))
-        if move.verb not in ("click", "type", "press", "open"):
+        if move.verb not in ("click", "type", "press", *AT_ONCE):
             return ""
         if self.small and move.verb == "click" and el and self._did_its_work(el):
             return ENOUGH
@@ -2162,14 +2279,18 @@ class Dive:
         el, self.certain = None, ""
         try:
             self.d.find_places(move)
+            self.d.what_quits(move)
             el = self.d.screen.find(move.id) if move.id is not None else None
             wrong = self._made_up(move) or (self._in_circles(move, el) if self.d.acting else "")
+            pressed = el and self.d.acting and not wrong and move.verb in ("click", "double")
+            self.looked = (el, self.d.close_up(el)) if pressed else (None, b"")
             good, note = (False, wrong) if wrong else self.d.move(move)
         except Exception as e:
             good, note = False, f"failed: {e}"
         self.texts += [t for t in (move.text, move.old) if t and move.verb in ("type", "replace")]
         if good and self.d.acting and move.verb in CERTAIN:
-            what = f"Here: {el.name}" if move.verb == "show" else f"Done: {el.name}, {note.removeprefix('done, ')}"
+            what = f"Done: {el.name}, {note.removeprefix('done, ')}" if move.verb == "set" else ""
+            what = what or (f"Here: {el.name}" if move.verb == "show" else _quit_it(move.text, note))
             self.certain = self.effect = what
         if good and self.d.acting:
             self._did(move, el, note)

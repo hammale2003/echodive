@@ -2,7 +2,7 @@
 
 import pytest
 
-from echodive.core.picture import Picture
+from echodive.core.picture import Picture, looks_new
 from echodive.core.screen import Element, Screen
 
 
@@ -64,6 +64,25 @@ def test_a_large_window_becomes_a_smaller_picture(eyes, monkeypatch):
     assert len(shot.small) == eyes.DOTS[0] * eyes.DOTS[1]
     monkeypatch.setattr(eyes, "shot", lambda numbers, box: None)  # macOS gives none
     assert eyes.picture(Screen("Shop", 1)) is None
+
+
+def test_a_close_look_at_one_thing(eyes, monkeypatch):
+    """The button of a voice message, as wide as the message itself."""
+    eyes, _ = eyes
+    screen, seen = Screen("Chat", 1, bounds=(0, 0, 900, 700)), []
+
+    def look(icon, rect=(500, 300, 300, 60), numbers=(1,)):
+        window = drawn({icon: (20, 40), "0:07": (500, 60)}, 600, 120, 40) if icon else None
+        monkeypatch.setattr(eyes, "windows", lambda pid, bounds: (list(numbers), (0, 0, 900, 700)))
+        monkeypatch.setattr(eyes, "_part", lambda numbers, box: seen.append(box) or window)
+        monkeypatch.setattr(eyes, "_by_command", None)  # this one takes too long
+        return eyes.close_up(screen, rect)
+
+    play, pause = look("▶"), look("❚❚")
+    assert len(play) == 75 * 15 and seen[-1] == (500, 300, 300, 60)
+    assert looks_new(play, pause) and not looks_new(play, look("▶"))
+    assert len(look("▶", (0, 0, 1920, 40))) == 96 * 2  # a wide one is not looked at more closely than that
+    assert look("") == b"" == look("▶", numbers=())
 
 
 def test_the_words_at_one_place(eyes):

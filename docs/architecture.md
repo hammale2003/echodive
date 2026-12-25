@@ -4,7 +4,8 @@
 src/echodive/
   core/       the harness, no macOS and no model code
     screen.py     Screen and Element, and how they become text
-    picture.py    a picture of the window, which point of the screen each of its points is, and did it change
+    picture.py    a picture of the window, which point of the screen each of its points is, and did it change, or one
+                  button of it
     sight.py      where is what has no name, and what does the picture show? asks the local model that sees
     layout.py     lists and places, from the boxes of the elements and where links lead: "the third row", "top right"
     text.py       words without accents and capitals, to compare names
@@ -22,7 +23,7 @@ src/echodive/
     lesson.py     teach by showing: steps, blanks, matching a request
     question.py   a question with several places to answer, first answer wins
     prompts.py    everything the models are told
-    gate.py       ok, ask or no, for every move
+    gate.py       ok, ask, no, or "the name does not tell", for every move
     diver.py      Diver (the switch) and Dive (one goal)
     logbook.py    memory in plain files
   brains/     openai.py (servers), engine.py (starts a model file, and a second one that sees),
@@ -31,10 +32,12 @@ src/echodive/
               hands.py, keyboard.py (hands), speech.py (its voice),
               watch.py (keeps the map of the front window fresh while your voice is on),
               apps.py (every app, also by its name in your language),
-              listener.py, chords.py (shortcuts), witness.py (watches a lesson), dialogs.py (questions),
+              listener.py, chords.py (shortcuts), witness.py (watches a lesson),
+              dialogs.py (a window with a question, when there is no card or when you have to write something),
               sounds.py (does another app play sound, or is there a call; mutes the Mac while you hold the keys)
   links/      bridge.py (local socket), mcp_server.py, phone.py + phone.html (remote)
   ui/         app.py (menu bar), overlay.py (the cursor and the pill), motion.py (how the cursor flies),
+              card.py (a question with two buttons, and the app in front stays there),
               button.py (the round button: voice on or off), voice.py (Whisper, hold to talk),
               live.py (the microphone that stays on: where a sentence starts and ends),
               microphone.py (recording, in a program of its own that can always be ended)
@@ -47,7 +50,7 @@ src/echodive/
 2. `Screen.render()` makes the text map. New elements get a `*`.
 3. When you taught this request, or it worked before, the known steps run first.
    The brain streams moves. `lines()` hands over each line as soon as it is complete.
-4. `Dive._made_up()` refuses an address that nobody gave, and `gate.check()` answers ok, ask or no.
+4. `Dive._made_up()` refuses an address that nobody gave, and `Diver.verdict()` answers ok, ask or no.
 5. `still_there()` checks that the button did not change, then the hands act.
 6. After a button, or after the first problem, look again. A cloud brain may send 5 moves per answer,
    because each answer takes about a second. A local model sends one, because it is quick and plans badly.
@@ -178,8 +181,9 @@ file only saves time, and stands in when there is no local model.
 
 - `is_order()`: for the Mac, or for somebody in the room? When it says no, `choose()` still looks for a button with
   that name. It missed 8 of 144 orders, and is just as certain then: its odds do not help.
-- `answer()`: do it, only yes, no or other, for the question on the screen. Anything else than these four allows
-  nothing, one word never allows, and a word list may turn a yes into a no but never a no into a yes.
+- `answer()`: do it, only yes, no or other, for the question on the screen. The first two allow it. A word list may
+  turn a yes into a no, but never a no into a yes.
+- `does()`: what a button does, from its name alone. See the next part.
 - `plan()`: which steps are in it? An answer with words that you did not say is thrown away.
 - `asks()` and `read()`: is it a question, and what does the window say about it?
 - `slider()`, `written()` and `text()`: which slider and where to, which fields and with what, and the text itself.
@@ -191,6 +195,25 @@ file only saves time, and stands in when there is no local model.
 - `cannot_be_undone()`: may a click on something without a name send, publish, buy or delete?
 
 Do not run several copies of the model at once to measure faster: with four, a Mac of 24 GB answers "Compute error".
+
+## When are you asked first?
+
+Before what nobody can undo, and only then: who gets ten questions stops reading them.
+
+1. **To quit is one move.** `Diver.what_quits()` turns cmd+q, and the menu command that has this shortcut in any
+   language, into `quit`. `Hands.quit()` asks the app to end and waits until it is gone. An app that Echodive runs in
+   is left alone.
+2. **`gate.check()` reads the name.** Its words are code, and no model can take a question of theirs away.
+3. **A name that they do not know** goes to the model on this Mac (`Meaning.does()`): "Senden" sends, "Abmelden" ends
+   something. It gets the name and nothing else. With your whole order beside it, every step of "find the mail from Lea
+   and send her the invoice" looked like sending.
+4. **"OK" says nothing**, so there your words count (`gate.LOOK`, `Meaning.cannot_be_undone()`): "OK" gives a folder
+   its new name, or deletes it.
+5. **"Allow" and "Accept"** ask, unless you said that word yourself (`gate.you_said()`).
+6. **Without a model on this Mac**, 3 is left out and 4 always asks.
+
+The examples in `prompts.PRESS_LIKE` lean on each other: with one other word for "delete", "Passer" was read as buying.
+Measure all kinds of names again after a change.
 
 ## Any button, any menu, with a small model
 
@@ -213,8 +236,10 @@ at the bottom right". So the work is shared:
 
 The model is as certain when it is wrong as when it is right, so do not add a limit on its certainty and expect much.
 
-`Dive._press()` presses once, and then waits for a change that it can see. When there is none it says so and stops: a
-second guess would press something else. Where a press lands is decided in `Hands._free_point()`: the part of the
+`Dive._press()` presses once, and then waits for a change that it can see. When no name changed, it compares the button
+itself (`Hands.close_up()`, `picture.looks_new()`): "Play" may only get another symbol. Light that falls on all of it
+does not count, because that is your mouse. When there is no change it says so and stops: a second guess would press
+something else. Where a press lands is decided in `Hands._free_point()`: the part of the
 button that you can see, and a point where macOS says that this button is on top.
 
 - `Perhaps` is a sentence from the open microphone that did not sound like an order. The model may say that it is no
@@ -302,8 +327,8 @@ Colors carry meaning: light at rest, darker blue with each step, orange only whe
 ## Hands
 
 Anything with these methods can replace the Mac, as `sim.PretendMac` does: `look`, `still_there`,
-`commands`, `same_window`, `point`, `point_at_nothing`, `click`, `drag`, `type`, `press`, `scroll`, `open`, `settle`,
-`wait_for_owner`, `ask`. `Watch` also needs `signs`.
+`commands`, `keys_of`, `same_window`, `cursor`, `still_writes_in`, `close_up`, `point`, `point_at_nothing`, `click`,
+`drag`, `type`, `press`, `scroll`, `open`, `quit`, `settle`, `wait_for_owner`, `ask`. `Watch` also needs `signs`.
 
 `Hands.point()` sends the cursor and returns how long it needs, so the press never comes before the cursor. The cursor
 is drawn by Core Animation: Python only says where to, and may be busy meanwhile. Try it alone with

@@ -6,6 +6,8 @@ import pytest
 from fake_macos import AXValueRef, node
 from test_mac import forget, hands, world  # noqa: F401  (fixtures)
 
+from echodive.core.screen import Element
+
 
 def units(text):
     """macOS counts a smiley as two."""
@@ -264,9 +266,12 @@ def test_the_list_that_you_mean_goes_by(world, hands):  # noqa: F811
 def test_no_picture_without_your_leave(world, hands, monkeypatch):  # noqa: F811
     eyes = sys.modules["echodive.mac.hands"].eyes
     monkeypatch.setattr(eyes, "picture", lambda screen: "a picture")
-    screen = hands.look()
-    assert hands.picture(screen) is None and hands.words(screen) == []
+    monkeypatch.setattr(eyes, "close_up", lambda screen, rect: b"dots")
+    screen, button = hands.look(), Element(1, "button", "Play", rect=(10, 10, 40, 40))
+    assert hands.picture(screen) is None and hands.words(screen) == [] and hands.close_up(screen, button) == b""
     world.may_see = True
-    assert hands.picture(screen) == "a picture"
+    assert hands.picture(screen) == "a picture" and hands.close_up(screen, button) == b"dots"
+    for el in (Element(2, "command", "File > New"), Element(3, "textfield", "Pin", secure=True, rect=(1, 1, 9, 9))):
+        assert hands.close_up(screen, el) == b""
     screen.hidden = True  # a password app
-    assert hands.picture(screen) is None and hands.words(screen) == []
+    assert hands.picture(screen) is None and hands.words(screen) == [] and hands.close_up(screen, button) == b""

@@ -40,14 +40,14 @@ NOT_CHAT = ("embed", "bge", "rerank", SEES, "vocab", "whisper", "tts")
 HOW_SMALL = re.compile(r"[-_.](ud-)?(i?q\d|b?f(16|32)).*$")  # the end of a name: how much a model was made smaller
 SMALLEST = 300_000_000  # anything smaller is a part or a helper file, not a chat model
 PART = re.compile(r"-(\d{5})-of-(\d{5})$")
-CONTEXT = 26112  # a full map of a busy window is about 8000 tokens, and the rules of all the questions are 17500
+CONTEXT = 26880  # a full map of a busy window is about 8000 tokens, and the rules of all the questions are 18300
 # Several questions stay half read: the window, the menus and the small ones (see AT_WINDOW in prompts.py), and one
 # place is left for everything else. So your words are all that is left to read when you stop talking. They share the
 # CONTEXT, which is kept in 8 bits: half the memory, and the same answers. They are read in parts of 384: from 20 for
 # each place on, so with 448, the program sets 2.4 GB more aside. An older llama.cpp that does not know this starts the
 # simple way.
 READY = [
-    "--parallel", "23", "--kv-unified", "--no-cache-idle-slots", "--cache-ram", "1024", "--batch-size", "512",
+    "--parallel", "24", "--kv-unified", "--no-cache-idle-slots", "--cache-ram", "1024", "--batch-size", "512",
     "--ubatch-size", "384", "--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0",
 ]  # fmt: skip
 SIMPLE = ["--parallel", "1", "--ctx-size", str(CONTEXT)]

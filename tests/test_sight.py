@@ -111,7 +111,7 @@ def test_something_is_dragged_to_a_place(board):
     d = board('drag @200,100 "the red circle" to @400,200\nend')
     d.dive("move the red circle to the right")
     assert ("look at", (200, 100), "") in d.hands.did and d.hands.circle == "moved"
-    assert d.hands.asked  # it may go into the wrong folder
+    assert not d.hands.asked  # it can be dragged back
 
 
 @pytest.mark.parametrize("more", [{"brain": ScriptedBrain}, {"see": False}])

@@ -11,6 +11,11 @@
   "va dans {app}", "vas sur {app}", "vas dans {app}", "passe sur {app}", "passe à {app}",
   "abre {app}", "öffne {app}", "apri {app}", "abra {app}", "افتح {app}",
 ]
+"quit {app}" = [
+  "quit {app}", "exit {app}", "close the {app} app", "close the app {app}", "close the application {app}",
+  "quitte {app}", "quitter {app}", "quittez {app}", "ferme l'application {app}", "ferme l'appli {app}",
+  "beende {app}", "esci da {app}",
+]
 "open {address}" = [
   "open {address}", "go to {address}", "visit {address}", "ouvre {address}", "va sur {address}", "abre {address}",
 ]

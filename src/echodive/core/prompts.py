@@ -62,6 +62,7 @@ press return           press a key or a shortcut, such as cmd+t
 scroll down            or: scroll up. For the list that [12] is in: scroll 12 down
 open Safari            open an app, a full https:// address, or a page of the settings by its own address, such as
                        x-apple.systempreferences:com.apple.Sound-Settings.extension
+quit Safari            quit an app, in front or not. Never Force Quit, unless they say force
 wait                   until something new is there: a page that still loads, a button that comes by itself
 show 12                only point at [12], when they ask where something is
 read                   get all the text of the window, also what is scrolled away, to sum it up or to answer about it
@@ -403,6 +404,7 @@ def window(screen, view):
 AT_WINDOW, AT_MENUS, AT_CHECK, AT_ORDER, AT_PLAN, AT_ANSWER = range(6)
 AT_KINDS, AT_SLIDERS, AT_TEXT, AT_FILL, AT_AFTER, AT_LATER = range(6, 12)
 AT_TELL, AT_NEXT, AT_WAY, AT_SOUGHT, AT_WHOM, AT_SENDS, AT_READ, AT_FOUND, AT_DOES, AT_SEARCHES = range(12, 22)
+AT_PRESS = 22
 
 
 def turns(rules, like, question):
@@ -1221,6 +1223,69 @@ DOES_LIKE = [
         ("je veux régler", "the green button", "buys"),
         ("clique sur la flèche vers le haut", "the arrow in the text field", "sends"),
         ("click on the lamp", "the lamp icon", "selects"),
+    ]
+]
+
+
+# The same by the name of a button alone, in whatever language. Your words do not help here: in "find her mail and send
+# it", every press on the way would look like the last one. Only when the name does not tell are they asked about too.
+PRESS = """A button in an app or on a page has this name, in any language. What does a press on it do at once? Answer \
+with one word:
+sends, publishes, buys (also pays and orders), deletes (also removes and empties), ends (quits, shuts down, logs out), \
+agrees (allows, accepts, installs), confirms (OK, yes, continue: the name alone does not tell what happens), opens \
+(also shows, finds, starts a form), changes, plays (also pauses), moves, writes"""
+AGREES, ENDS, DEPENDS = "agrees", "ends", "confirms"
+PRESSES = (*CANNOT_BE_UNDONE, AGREES, ENDS, DEPENDS, "opens", "changes", "plays", "moves", "writes")
+
+
+def button(name):
+    return f"Button: {name}"
+
+
+PRESS_LIKE = [
+    (button(name), does)
+    for name, does in [
+        ("Senden", "sends"),
+        ("Nouveau message", "opens"),
+        ("Post", "publishes"),
+        ("Enviados", "opens"),
+        ("Buy now", "buys"),
+        ("Add to cart", "changes"),
+        ("Supprimer", "deletes"),
+        ("Recently Deleted", "opens"),
+        ("Ja", "confirms"),
+        ("موافق", "confirms"),
+        ("Accept all", "agrees"),
+        ("Karim Benali", "opens"),
+        ("Pagar", "buys"),
+        ("Abmelden", "ends"),
+        ("Reply", "opens"),
+        ("Fermer tout", "ends"),
+        ("Speichern", "changes"),
+        ("Blue shoes 49 €", "opens"),
+        ("投稿する", "publishes"),
+        ("Next", "moves"),
+        ("Play", "plays"),
+        ("How to delete an app", "opens"),
+        ("Done", "changes"),
+        ("Elimina tutto", "deletes"),
+        ("Video call", "opens"),
+        ("Gruppe verlassen", "deletes"),
+        ("Herunterladen", "changes"),
+        ("Sent", "opens"),
+        ("Werbung", "opens"),
+        ("Trash", "opens"),
+        ("Voice call", "opens"),
+        ("Schedule", "opens"),
+        ("Bestellungen", "opens"),
+        ("Close account", "deletes"),
+        ("Publier l'article", "publishes"),
+        ("Passer", "moves"),
+        ("Als Entwurf sichern", "changes"),
+        ("Gefällt mir", "changes"),
+        ("Se connecter", "opens"),
+        ("Erlauben", "agrees"),
+        ("Privacidad", "opens"),
     ]
 ]
 

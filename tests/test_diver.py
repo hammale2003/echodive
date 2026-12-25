@@ -6,6 +6,7 @@ from echodive.brains import BrainError
 from echodive.core.choose import NOT_AN_ORDER, Perhaps
 from echodive.core.prompts import JUDGE
 from echodive.core.screen import Element, Screen
+from echodive.core.talk import Talk
 from echodive.sim import PretendDesk, PretendMac, ScriptedBrain, demo
 
 
@@ -267,10 +268,22 @@ def test_the_model_only_writes_the_words_you_did_not_keep(diver, tmp_path):
     assert ("type", "Body", "Fresh words") in d.hands.did and len(d.brain.prompts) == 2
 
 
+def test_an_order_ends_a_lesson_that_showed_nothing(diver):
+    """ "Teach by showing" was pressed by mistake, and all orders after it were lost."""
+    d = diver([["click 1\nend"]])
+    d.start_lesson()
+    assert d.dive("open Notes") and d.hands.did == [("open", "Notes")]
+    assert d.lesson is None and not d.busy.locked() and d.status == "ready"
+
+
 def test_escape_forgets_a_lesson(diver):
     d = diver([["done"]])
     d.start_lesson()
-    assert "already" in d.dive("write something")
+    d.lesson.click("Mail", "New Message")
+    assert "say “stop”" in d.dive("write something") and d.lesson and d.busy.locked() and d.hands.did == []
+    Talk(d, live=True).final("Stop.")
+    assert d.lesson is None and not d.busy.locked()
+    d.start_lesson()
     d.stop()
     assert d.lesson is None and not d.busy.locked() and "No lesson" in d.finish_lesson()
     assert "did not see" in (d.start_lesson() and d.finish_lesson())
@@ -647,5 +660,5 @@ def test_double_click_right_click_and_drag_by_name(diver):
     d.dive("drag Invoice May.pdf onto Invoice March.pdf")
     assert mac.did == [("double", "Invoice May.pdf"), ("right", "Invoice March.pdf"),
                        ("drag", "Invoice May.pdf", "Invoice March.pdf")]  # fmt: skip
-    assert len(mac.asked) == 1  # moving a file is asked first
+    assert not mac.asked  # a file can be moved back
     assert d.act("drag 1 to 99").startswith("refused") and d.act("drag 1") == "Not a valid move."

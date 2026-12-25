@@ -82,8 +82,8 @@ Mac does it too. Drag the button if it is in the way.
   you, it does not hear you: hold **Ctrl+Option** instead. Your Mac is muted until you let go, except in a call.
 - A video can say something that sounds like an order. Switch your voice off while you only watch.
 - Only in a call, start with its name: *Echodive, open Notes.* Else it would do what you tell the others.
-- When a window asks before something risky, answer in your own words: *yes, do it*, *send it*, *click on it*, *not
-  yet*. A bare "yes" is not enough: it could be for somebody on your phone.
+- It only asks before it sends, publishes, pays or deletes something, on a small card at the top of the screen. Answer
+  in your own words: *yes*, *okay*, *not yet*. In a call, say its name first: *Echodive, yes.*
 
 **Or with a key:** hold **Ctrl+Option**, say what you want, and let go. In French, in English, or another language:
 
@@ -92,7 +92,7 @@ Mac does it too. Drag the button if it is in the way.
 - *Write to Sam that I am late, and send it.* It asks before sending: hold the keys again and say *yes* or *no*.
 - *Stop.*
 
-**Any button, any menu.** Say what you want in your own words: *expand the window*, *close the window*, *do full
+**Any button, any menu.** Say what you want in your own words: *expand the window*, *quit WhatsApp*, *do full
 screen*, *put the window on the left*, *mets la vidéo en pause*. No list of orders is written in Echodive for this:
 macOS says what the app in front can do, and your model picks what fits. *Double-click on*, *right-click on* and
 *drag this onto that* work with the names you see.
@@ -242,8 +242,10 @@ key apply to them.
 
 ## Safety and privacy
 
-- It asks before buttons such as Send, Delete or Pay (English and French), buttons without a name,
-  web addresses you did not mention, unusual shortcuts, and everything in a terminal.
+- It asks before it sends, publishes, pays, deletes or agrees to something: Send, Delete, Pay, Allow, and the same
+  buttons in other languages. Also before web addresses you did not mention, and everything in a terminal. No answer
+  for a minute means no.
+- It does not ask to quit an app or to close windows. The app still asks you about what is not saved.
 - It never types into password fields and never reads password apps.
 - The gate judges button names. **It can miss a risky button with a harmless name.** Set
   `ask = "always"` to confirm every move.

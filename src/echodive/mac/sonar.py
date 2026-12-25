@@ -10,11 +10,13 @@ from itertools import count
 import Quartz as Q
 
 from ..core.gate import private
+from ..core.language import shortcut
 from ..core.layout import inside
 from ..core.prompts import MOST_INSIDE
 from ..core.screen import FIELDS, Element, Screen
 from ..core.words import number
 from . import apps, ax
+from .keyboard import NAMED
 
 ROLES = {
     "AXButton": "button", "AXTextField": "textfield", "AXTextArea": "textarea",
@@ -31,6 +33,8 @@ MAX_ELEMENTS, MAX_TEXTS, MAX_NODES, MAX_SECONDS = 160, 60, 2500, 1.2
 MOST_READ, READ_SECONDS = 12000, 2.0  # characters of a page that is read as a whole, and how long that may take
 COMMANDS = 1001  # their numbers start here, so they stay the same while the window changes
 MENU_ENTRIES, MENU_SECONDS = 60, 0.6  # of one menu: a long history or list of fonts is cut
+DELETES = {"\b": "delete", "\x7f": "delete", 0x17: "delete"}  # how a menu may write that key: a sign, or its number
+SHORTCUT = ("AXMenuItemCmdChar", "AXMenuItemCmdVirtualKey", "AXMenuItemCmdGlyph", "AXMenuItemCmdModifiers")
 LONG = 12  # entries between two lines of a menu. When there are more and most have no shortcut, it is a list of yours
 
 
@@ -263,6 +267,17 @@ def _range(el):
     """The two ends of a slider, or None."""
     low, high = ax.get(el, "AXMinValue"), ax.get(el, "AXMaxValue")
     return (low, high) if all(isinstance(n, (int, float)) for n in (low, high)) and low < high else None
+
+
+def keys_of(item):
+    """The shortcut of a menu command, such as "cmd+shift+d", or an empty string."""
+    a = ax.read(item, SHORTCUT)
+    char, code, sign, held = (a.get(name) or 0 for name in SHORTCUT)
+    char = str(char or "")
+    key = char.lower() if char.strip().isprintable() else DELETES.get(char, "")
+    key = key.strip() or DELETES.get(sign) or next((n for n, c in NAMED.items() if c == code and code), "")
+    mods = [name for bit, name in ((1, "shift"), (2, "alt"), (4, "ctrl")) if held & bit]
+    return shortcut("+".join([*mods, *([] if held & 8 else ["cmd"]), key])) if key else ""
 
 
 def has_shortcut(item):

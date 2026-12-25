@@ -15,6 +15,7 @@ from ..core.picture import Picture
 
 LONGEST, QUALITY = 1440, 0.7  # pixels of the long side, where small letters can still be read, and of a JPEG
 DOTS = 48, 30  # of the small picture that shows whether something changed
+FINE, MOST_DOTS = 4, 96  # points of the screen for one dot of the picture of a single thing, and dots of its long side
 OF_THE_SYSTEM = range(20, 27)  # the levels of the Dock, of the menu bar and of its icons
 
 
@@ -50,11 +51,16 @@ def windows(pid, bounds):
 
 def shot(numbers, box):
     """The picture as macOS takes it, twice as fine as the screen counts. None when macOS does not give one."""
+    image = _part(numbers, box)
+    return _by_command(numbers[0]) if image is None and len(numbers) == 1 else image
+
+
+def _part(numbers, box):
     if take := getattr(Q, "CGWindowListCreateImageFromArray", None):
         image = take(Q.CGRectMake(*box), numbers, Q.kCGWindowImageBoundsIgnoreFraming)
         if image is not None and Q.CGImageGetWidth(image) > 1:
             return image
-    return _by_command(numbers[0]) if len(numbers) == 1 else None
+    return None
 
 
 def _by_command(number):
@@ -80,8 +86,16 @@ def picture(screen):
     return Picture(_jpeg(full, size, box, black), size, box, full=full, small=_dots(full))
 
 
-def _dots(image):
-    wide, high = DOTS
+def close_up(screen, rect):
+    """One thing in the window, in a few grey dots. Empty when macOS does not give it at once."""
+    numbers, _ = windows(screen.pid, screen.bounds)
+    image = _part(numbers, rect) if numbers else None
+    fine = max(FINE, max(rect[2:]) / MOST_DOTS)
+    return _dots(image, [max(1, round(long / fine)) for long in rect[2:]]) if image is not None else b""
+
+
+def _dots(image, size=DOTS):
+    wide, high = size
     page = Q.CGBitmapContextCreate(None, wide, high, 8, wide, Q.CGColorSpaceCreateDeviceGray(), Q.kCGImageAlphaNone)
     Q.CGContextSetInterpolationQuality(page, Q.kCGInterpolationMedium)
     Q.CGContextDrawImage(page, Q.CGRectMake(0, 0, wide, high), image)

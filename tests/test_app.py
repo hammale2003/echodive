@@ -68,8 +68,12 @@ def app(world, monkeypatch):  # noqa: F811
             self.on = on
 
     button.Button = Round
-    for name, module in (("rumps", rumps), ("echodive.ui.overlay", overlay), ("echodive.ui.button", button)):
-        monkeypatch.setitem(sys.modules, name, module)
+    card = types.ModuleType("echodive.ui.card")
+    card.Card = Cursor
+    pretend = {"overlay": overlay, "button": button, "card": card}
+    monkeypatch.setitem(sys.modules, "rumps", rumps)
+    for name, module in pretend.items():
+        monkeypatch.setitem(sys.modules, f"echodive.ui.{name}", module)
     monkeypatch.delitem(sys.modules, "echodive.ui.app", raising=False)
     from echodive.ui import app as ui
 
@@ -102,6 +106,13 @@ def test_the_switch(app):
     app.items["Switch on"].press()
     app.refresh(None)
     assert not app.diver.on and app.icon.endswith("off.png")
+
+
+def test_its_questions_come_on_a_card(app):
+    app.hands.card.works, question = True, Question("confirm", "Send?")
+    question.put(True)
+    app.hands.ask(question, app.diver.stopping)
+    assert app.hands.card.names() == ["ask", "close"]
 
 
 def test_the_voice_knows_the_names_on_the_screen(app, monkeypatch):
@@ -440,7 +451,7 @@ def test_only_a_call_needs_the_name(live):
     assert "Echodive, yes" in app._now(True, "")
     app.calls = ""
     app._listen_around()
-    assert "“yes, do it”" in app._now(True, "")
+    assert app._now(True, "") == "Say “yes” or “no”"
 
 
 def test_only_noise(app, monkeypatch):
@@ -490,7 +501,7 @@ def test_after_stop_the_cursor_does_not_stay_on_a_button(live):
     assert live.halo.names()[-1] == "hide"
     live.diver.question = types.SimpleNamespace(kind="confirm", short="Click “Send”")
     live.halo.shown.clear()
-    live._heard("Yes.", "Say “yes, do it” or “no”.")
+    live._heard("Perhaps.", "Say “yes” or “no”.")
     assert live.halo.shown == []  # the question is still open, and the cursor asks it
 
 

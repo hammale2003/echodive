@@ -3,7 +3,9 @@
 import struct
 import zlib
 
-from echodive.core.picture import Picture, a_dot
+import pytest
+
+from echodive.core.picture import Picture, a_dot, looks_new
 
 
 def test_a_point_of_the_picture_is_a_point_of_the_screen():
@@ -28,6 +30,18 @@ def test_a_place_that_another_model_counted():
     assert shot.at(500, 250, 1000) == (720, 180) and shot.point(shot.at(500, 250, 1000)) == (1440, 360)
     shot.grid = 1000  # the big model counts in the same way
     assert shot.at(500, 250, 1000) == (500, 250)
+
+
+@pytest.mark.parametrize("before, now, new", [
+    (bytes(100), bytes(100), False),
+    (bytes(100), bytes(90) + b"\xff" * 10, True),  # another icon
+    (b"\xff" * 100, b"\xf0" * 100, False),  # the mouse is over it
+    (b"\xff" * 100, b"\xf0" * 90 + b"\x30" * 10, True),  # both
+    (bytes(100), bytes(98) + b"\xff" * 2, False),  # a cursor
+    (b"", b"", False), (b"", bytes(100), False), (bytes(100), b"", False), (bytes(100), b"\xff" * 90, False),
+])  # fmt: skip
+def test_one_thing_looks_new(before, now, new):
+    assert looks_new(before, now) is new
 
 
 def test_the_dot_is_where_it_says():

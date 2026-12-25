@@ -13,15 +13,17 @@ from ..core.screen import FIELDS, PLACES, Element
 from ..core.words import nearest, number, only_place, same_words, value_of
 from . import apps, ax, dialogs, eyes, ocr, speech
 from .keyboard import Keyboard
-from .sonar import Sonar, front_window, holds, name_of, shown, under
+from .sonar import Sonar, front_window, holds, keys_of, name_of, shown, under
 
 MARK = 0x4543484F  # tags our own events, so they are not mistaken for yours
 APP_OPENS, APP_DRAWS, PAGE_DRAWS = 5.0, 0.4, 1.0  # seconds
+APP_QUITS = 5.0  # seconds. An app that is still there then is asking something
 NO_WINDOW = 1.5  # seconds before an app that is in front is taken as open, also without a window
 CHANGES, AFTER_A_CHANGE = 0.4, 0.06  # how long to wait for a window to answer a press, and then to draw it
 SLIDES, STEPS = 0.7, 40  # seconds that a slider may need to say its new value, and the most small steps to it
 SCROLLS, IN_PARTS = 0.7, 8  # the part of a list that goes by in one scroll, and in how many small moves
 EDITS = ("AXTextArea", "AXTextField", "AXComboBox", "AXWebArea")
+SILENCE = 60  # seconds without an answer to a question. That is a no
 CANNOT_MARK = "the app does not let me mark these words. Write all of the text again: replace NUMBER all with"
 
 
@@ -32,6 +34,7 @@ class MacHands:
         self.keyboard.refresh()
         self.last_activity = self.drawn = 0.0
         self.in_dialog = False
+        self.card = None  # where the app shows its questions. Without the app they come in a window of macOS
         self.before = None  # signs of the window just before the last press
         self.stopping = threading.Event()  # that of the move under way
         self.clicked, self.marked = None, False  # what we clicked last, and is all the text in a field marked
@@ -47,6 +50,13 @@ class MacHands:
         if screen.hidden or not eyes.allowed() or front_window()[0] != screen.pid:
             return None
         return eyes.picture(screen)
+
+    @staticmethod
+    def close_up(screen, el):
+        """What one thing in this window looks like now, to see whether a press changed it."""
+        if screen.hidden or el.secure or min(el.rect[2:]) < 1 or not eyes.allowed() or front_window()[0] != screen.pid:
+            return b""
+        return eyes.close_up(screen, el.rect)
 
     @staticmethod
     def words(screen):
@@ -129,6 +139,11 @@ class MacHands:
 
     def commands(self, screen):
         return self.sonar.commands(screen)
+
+    @staticmethod
+    def keys_of(el):
+        """The shortcut of a menu command, or an empty string."""
+        return keys_of(el.ref) if el.ref is not None else ""
 
     # hands
     def point(self, el):
@@ -462,6 +477,25 @@ class MacHands:
             time.sleep(0.05)
         self.drawn = time.monotonic() + APP_DRAWS
 
+    @staticmethod
+    def quit(target):
+        """As its own menu does it, so the app saves or asks what it has to. Returns when it is gone, and what to say
+        when there was nothing to quit."""
+        found = apps.open_as(target)
+        pids = {int(app.processIdentifier()) for app in found}
+        if not found:
+            return f"{target} was not open"
+        if pids & apps.we_run_in():
+            raise RuntimeError(f"Echodive runs in {target} and would end with it. Quit that one yourself")
+        for app in found:
+            app.terminate()
+        end = time.monotonic() + APP_QUITS
+        while not all(map(apps.is_gone, pids)):
+            if time.monotonic() > end:
+                raise RuntimeError(f"{target} is still open. It may be asking you something")
+            time.sleep(0.03)
+        return None
+
     def _in_front(self, target):
         from AppKit import NSWorkspace
 
@@ -537,16 +571,33 @@ class MacHands:
         self.in_dialog = True
         if self.halo:
             self.halo.asks(question.text.partition("\n")[0])
-        window, end = dialogs.start(question), time.monotonic() + 90
         try:
-            while window.poll() is None and not question.done and not stopping.is_set() and time.monotonic() < end:
-                time.sleep(0.05)
-            if window.poll() is None:
-                window.kill()  # this also closes it on screen
-                window.wait()
-                question.put(None)
-            else:
-                question.put(dialogs.answer(question, window))
+            if not (self.card and question.kind == "confirm" and self._ask_on_the_card(question, stopping)):
+                self._ask_in_a_window(question, stopping)
         finally:
-            time.sleep(0.3)
             self.last_activity, self.in_dialog = 0.0, False
+
+    def _ask_on_the_card(self, question, stopping):
+        """Your app stays in front, so its menus stay open. False when the card could not be drawn."""
+        self.card.ask(question)
+        end = time.monotonic() + SILENCE
+        while self.card.works and not question.done and not stopping.is_set() and time.monotonic() < end:
+            time.sleep(0.05)
+        if self.card.works:
+            question.put(None)
+            self.card.close()
+            time.sleep(0.1)  # your click on the card does not mean that you are using the mouse yourself
+        return self.card.works
+
+    @staticmethod
+    def _ask_in_a_window(question, stopping):
+        window, end = dialogs.start(question), time.monotonic() + SILENCE + 30
+        while window.poll() is None and not question.done and not stopping.is_set() and time.monotonic() < end:
+            time.sleep(0.05)
+        if window.poll() is None:
+            window.kill()  # this also closes it on screen
+            window.wait()
+            question.put(None)
+        else:
+            question.put(dialogs.answer(question, window))
+        time.sleep(0.3)  # until your app is in front again

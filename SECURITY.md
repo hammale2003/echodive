@@ -6,7 +6,14 @@ Echodive can click and type on your Mac. Treat it like a person sitting at your 
 
 - It is off until you switch it on, and starts in practice mode.
 - `core/gate.py` checks every move in code, for every brain and MCP client.
-- Esc Esc stops it. Its confirmation window defaults to No and closes after 60 seconds.
+- What nobody can undo asks first: to send, publish, pay, delete, leave a group, or agree to something in your name. A
+  list of English and French words always counts. A name in another language is read by the model on this Mac, and that
+  can only add a question. A name that says nothing, such as "OK", is judged by what you said.
+- To quit an app, close windows or log out of a page does not ask, because you can open them again. The app is asked to
+  end, as its own menu does it, so it still asks you about what is not saved. To force it, and to log out of the Mac,
+  restart it or shut it down, does ask.
+- Esc Esc stops it. No answer to a question means no, after 60 seconds. The card with the question does not take a click
+  in its first 0.4 seconds, because that one was meant for something else.
 - Claude Code and Codex, used as brains, run without tools or in a read-only sandbox.
 - The socket in `~/.echodive` can only be opened by your user account.
 
@@ -58,6 +65,8 @@ Echodive can click and type on your Mac. Treat it like a person sitting at your 
 - **What it says out loud** is made by a voice of macOS on this Mac. Others in the room hear it, so it only says answers
   and its own questions, unless you choose more, or never (**Settings > Say out loud**). It says nothing while another
   app uses the microphone. What the microphone hears of its own voice is not taken for an order.
+- After a press that changes no name in the window, it compares two small pictures of the button, to see if something
+  happened. They never leave this Mac, and `see = false` switches that off.
 - An address that you did not say and that the window does not show is refused the first time. A small model never gets
   it through. A big one can insist, because it may have read it in the picture. The question before sending shows it.
 - A brain in the cloud marks a press that sends, pays, publishes or deletes something. That can only add a question,
@@ -71,7 +80,7 @@ Echodive can click and type on your Mac. Treat it like a person sitting at your 
   does not, and only while macOS says that the keys still go to that field.
 - While you talk, the cursor of Echodive may already fly to a button. Nothing is pressed before that step is complete:
   in "click on New Message and then write to Ann", New Message may be pressed while you say the rest. Risky buttons ask
-  first, as always. Dragging always asks.
+  first, as always. Dragging asks when it may delete or send something, as onto the Trash.
 - While you hold Ctrl+Option and something plays, your Mac is muted. If Echodive is killed at that very moment, it
   stays muted: press the volume key.
 
@@ -80,7 +89,7 @@ Echodive can click and type on your Mac. Treat it like a person sitting at your 
 
 **What does not**
 
-- The gate judges the name of a button, not what it does.
+- The gate judges the name of a button, not what it does. Without a model on this Mac, it only knows English and French.
 - With the open microphone, anybody in the room can give an order, and so can a video: Echodive cannot tell voices
   apart. A phone call beside your Mac is not noticed. Risky moves still ask you first.
 - Talk that is not meant for the Mac can still press a harmless button: the model is right most of the time, not

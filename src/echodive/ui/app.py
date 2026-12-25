@@ -25,6 +25,7 @@ from ..mac.watch import Watch
 from ..mac.witness import Witness
 from . import NO_VOICE, load_live, load_voice
 from .button import Button
+from .card import Card
 from .overlay import Halo, Pill
 
 TALK = "Hold Ctrl+Option and talk"
@@ -50,6 +51,7 @@ class App(rumps.App):
         self.cfg = load()
         self.halo = Halo() if self.cfg["halo"] else None
         self.hands = MacHands(self.cfg, self.halo)
+        self.hands.card = Card()
         self.diver = Diver(self.cfg, self.hands)
         self.watch = Watch(self.diver, self.hands)
         self.voice = load_voice(self.cfg)
@@ -314,7 +316,7 @@ class App(rumps.App):
         if self.words:
             return f"“{self.words[-90:]}”"
         if self.live and self.diver.question and self.diver.question.kind == "confirm":
-            return "Say “Echodive, yes” or “Echodive, no”" if self.call else "Say “yes, do it” or “no”"
+            return "Say “Echodive, yes” or “Echodive, no”" if self.call else "Say “yes” or “no”"
         if status == "ready":
             self.heard = ""
         elif on:
