@@ -109,6 +109,23 @@ def test_the_map(world, hands):
     assert "1234" not in screen.render() and "hello" in screen.render()
 
 
+def test_what_this_may_be(world, hands):
+    screen = hands.look()
+    world.app["AXFocusedUIElement"] = world.body | {"AXSelectedText": " hello "}
+    assert hands.meant(screen) == ((400, 300), "hello")
+    world.windows = lambda: [shown(8, 2, "Mail", width=500, height=400), shown(7, 1)]
+    assert hands.meant(screen) == (None, "hello")  # the mouse is on another window
+    world.mouse = 700, 500
+    assert hands.meant(screen) == ((700, 500), "hello")
+    world.app["AXFocusedUIElement"] = world.secret | {"AXSelectedText": "1234"}
+    assert hands.meant(screen) == ((700, 500), "")
+    del world.app["AXFocusedUIElement"]
+    assert hands.meant(screen) == ((700, 500), "")
+    world.app["AXFocusedUIElement"] = world.body | {"AXSelectedText": "hello"}
+    screen.hidden = True  # a password app
+    assert hands.meant(screen) == (None, "")
+
+
 def test_password_apps_are_never_read(world, hands):
     world.name = "1Password"
     assert hands.look().render() == "APP 1Password | hidden: password app"
@@ -799,7 +816,7 @@ def test_the_cursor_gets_there_before_the_click(world, hands, monkeypatch):
     seen = []
     monkeypatch.setattr("time.sleep", lambda s: seen.append(("wait", s, len(world.pressed))))
     hands.halo = SimpleNamespace(
-        show=lambda box, label="", menu=None: seen.append(("cursor", box, label or menu)) or 0.3,
+        show=lambda box, label="", menu=None, says="": seen.append(("cursor", box, label or menu)) or 0.3,
         pressed=lambda: seen.append(("ring",)),
     )
     screen = hands.look()

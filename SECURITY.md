@@ -50,8 +50,11 @@ Echodive can click and type on your Mac. Treat it like a person sitting at your 
   each time. All of this stays in memory and is not saved. It is sent only together with an order, to the brain that you
   chose.
   Password apps are never read, not even the title of their window.
-- **What a brain in the cloud gets** with each order: the text of the window in front, a picture of it, the names of its
-  menu commands, your last three requests of the past five minutes with their results (not those that you gave to your
+- **The guardian** reads that window as well, and warns you of tricks. Only the model on this Mac does this. Without one
+  there is no guardian. It cannot press anything, and what a window says to it can at most lead to a wrong warning or to
+  none.
+- **What a brain in the cloud gets** with each order: the text of the window in front, a picture of it, the name of what
+  is under your mouse, the words that you marked, the names of its menu commands, your last three requests of the past five minutes with their results (not those that you gave to your
   own model), your tips and what you wrote in `~/.echodive/me.md`, and in a task with several moves, what was typed so
   far and your notes. Of the text in the field that you use it gets up to 4,000 characters, because it cannot correct
   what it does not see. When it asks to read the window, to sum up a mail for example, it gets all the text of that

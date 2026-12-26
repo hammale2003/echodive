@@ -13,7 +13,7 @@ from ..core.screen import FIELDS, PLACES, Element
 from ..core.words import nearest, number, only_place, same_words, value_of
 from . import apps, ax, dialogs, eyes, ocr, speech
 from .keyboard import Keyboard
-from .sonar import Sonar, front_window, holds, keys_of, name_of, shown, under, windows_of
+from .sonar import Sonar, front_window, holds, keys_of, name_of, shown, under, windows, windows_of
 
 MARK = 0x4543484F  # tags our own events, so they are not mistaken for yours
 APP_OPENS, APP_DRAWS, PAGE_DRAWS = 5.0, 0.4, 1.0  # seconds
@@ -25,6 +25,7 @@ CHANGES, AFTER_A_CHANGE = 0.4, 0.06  # how long to wait for a window to answer a
 SLIDES, STEPS = 0.7, 40  # seconds that a slider may need to say its new value, and the most small steps to it
 SCROLLS, IN_PARTS = 0.7, 8  # the part of a list that goes by in one scroll, and in how many small moves
 EDITS = ("AXTextArea", "AXTextField", "AXComboBox", "AXWebArea")
+MOST_MARKED = 2000  # characters of the words that you marked
 SILENCE = 60  # seconds without an answer to a question. That is a no
 CANNOT_MARK = "the app does not let me mark these words. Write all of the text again: replace NUMBER all with"
 
@@ -149,12 +150,38 @@ class MacHands:
         return keys_of(el.ref) if el.ref is not None else ""
 
     # hands
-    def point(self, el):
-        """Send the cursor of Echodive there. Returns where it is now and how long the cursor needs."""
+    def point(self, el, says=""):
+        """Send the cursor of Echodive there. Returns where it is now and how long the cursor needs. `says`: a sentence
+        about it, which stands beside the cursor instead of its name."""
         if el.role == "command":  # it is inside a closed menu, so its name is shown under the title of that menu
             return None, self.halo.show(el.rect if any(el.rect) else None, menu=el.label) if self.halo else 0.0
         box = shown(ax.rect(ax.read(el.ref)) if el.ref is not None else None, el.frame) or el.rect
-        return box, self.halo.show(box, el.name) if self.halo else 0.0
+        return box, self.halo.show(box, el.name, says=says) if self.halo else 0.0
+
+    def says(self, text):
+        """A sentence that is about no place."""
+        if self.halo:
+            self.halo.says(text)
+
+    @staticmethod
+    def meant(screen):
+        """What "this" may be: the point under your own mouse when it is in this window, and the words you marked."""
+        if screen.hidden:
+            return None, ""
+        at = Q.CGEventGetLocation(Q.CGEventCreate(None))
+        under_it = (
+            pid for layer, pid, _, _, (x, y, w, h) in windows()
+            if layer == 0 and pid != os.getpid() and x <= at.x < x + w and y <= at.y < y + h
+        )  # fmt: skip
+        mouse = (at.x, at.y) if next(under_it, None) == screen.pid else None
+        focused = ax.get(ax.app(screen.pid), "AXFocusedUIElement")
+        if focused is None or ax.get(focused, "AXSubrole") == "AXSecureTextField":
+            return mouse, ""
+        return mouse, (ax.marked(focused) or "").strip()[:MOST_MARKED]
+
+    def idle(self):
+        """Seconds since you used the mouse or the keyboard."""
+        return time.monotonic() - self.last_activity
 
     def point_at_nothing(self):
         """What it pointed at will not be pressed."""

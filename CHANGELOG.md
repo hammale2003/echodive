@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.15.1
+
+- Fixed: "pause the video" could answer "The video is paused." while it went on playing. A web page often draws its
+  buttons again. When that happened just before the press, nothing was pressed, and the note about it sounded as if it had
+  worked. Claude believed it each time. Now the new button is found and pressed at once: 6 of 6 with the real Claude,
+  before 2 of 6. When there is no such button any more, Claude hears that nothing was pressed, and "done" is not accepted
+  the first time.
+- Fixed: "pause" for a video that stands still already could start it again. Now it says that it is paused already: 16 of
+  16, before 11 of 16.
+- Fixed: a press that failed could not be tried a second time. It was refused as if it had been done.
+- Changed: the journal also keeps the moves that did not work, and why, without what you wrote. The window with the log
+  tells a single order once, and a search as "Open YouTube" and not only "Open".
+
+## 0.15.0
+
+- New: it explains. Say "explain this bill to me", "why is there an error?" or "what am I looking at?". It talks like a
+  friend beside you, one short sentence after the other, and its cursor goes to each thing while it talks about it. It
+  presses nothing, so practice mode does it too. Before, you got one long sentence and no cursor.
+- New: "this" is what is under your mouse, or the words that you marked. "What does this button do?" was answered with
+  "which button do you mean?".
+- New: "show me how to do it, I want to do it myself". It shows one step, waits until you did it, and shows the next one.
+  This needs Claude or another big model. The model on your Mac shows the first step.
+- New: it works without internet as well. The model on your Mac begins to explain after about 0.6 s. It knows that you want
+  something explained in 37 of 40 such sentences, before 20, and still takes no talk for an order.
+- New: a guardian. While your voice is on, the model on your Mac reads the window in front and warns you when somebody
+  tries to trick you: a parcel that costs 1.99 €, a "new number" of your child, a page that only looks like your bank. It
+  saw 51 of 55 invented tricks, and raised no alarm in 169 normal windows, 51 of them real web pages. What it reads never
+  goes to a cloud. Untick "Warn me of tricks and fake messages" in the settings to send it away.
+- Fixed: when several questions went to Claude Code at the same moment, one of them could fail.
+
+## 0.14.3
+
+- Changed: no more frame around a button, and no colored box on the title of a menu. The cursor and the name of the
+  button say enough. A press is a small light that spreads from the tip of the cursor and goes. While Echodive waits for
+  your yes, the cursor has a soft orange glow.
+
 ## 0.14.2
 
 - Fixed: "close WhatsApp" could quit another app. WhatsApp closes its window at once, but its program goes on for 20

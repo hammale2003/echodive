@@ -201,12 +201,12 @@ class OpenAIBrain:
         ]
         return Answer((choice["message"].get("content") or "").strip(), said)
 
-    def think(self, system, prompt, grammar="", picture=None):
+    def think(self, system, prompt, grammar="", picture=None, like=()):
         wrote = False
         for again in (True, False):
             try:
                 self.resolve()
-                with self._post(system, prompt, grammar, picture if self.sees else None) as reply:
+                with self._post(system, prompt, grammar, picture if self.sees else None, like) as reply:
                     for text in self._read(reply):
                         wrote = wrote or bool(text)
                         yield text
@@ -230,14 +230,14 @@ class OpenAIBrain:
             return BrainError(f"{self.name} did not work: {why}.")
         return e if isinstance(e, BrainError) else BrainError(f"Cannot reach the model: {e}")
 
-    def _post(self, system, prompt, grammar, picture=None):
+    def _post(self, system, prompt, grammar, picture=None, like=()):
         url = self.url.rstrip("/") + "/chat/completions"
         if picture:
             prompt = [{"type": "image_url", "image_url": {"url": picture.url}}, {"type": "text", "text": prompt}]
         body = {
             "model": self.model, "stream": True, "temperature": 0,
             "max_tokens": 800 if self._local() else 4000,  # some services think first, and that counts too
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+            "messages": [{"role": "system", "content": system}, *like, {"role": "user", "content": prompt}],
         }  # fmt: skip
         extras = {**self.extras, **({"grammar": grammar} if grammar and self.grammar else {})}
         if self.slots > 1:
@@ -246,7 +246,9 @@ class OpenAIBrain:
             return _call(url, body | extras, self.key)
         except urllib.error.HTTPError as e:
             if picture and e.code in REFUSES:
-                reply = self._post(system, prompt[1]["text"], grammar)  # when this works, the picture was the problem
+                reply = self._post(
+                    system, prompt[1]["text"], grammar, like=like
+                )  # when this works, the picture was the problem
                 BLIND.add((self.url, self.model))
                 return reply
             if e.code not in (400, 422) or not extras:

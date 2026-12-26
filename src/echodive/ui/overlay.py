@@ -10,6 +10,7 @@ calls: colors, fonts and displays are kept, and what did not change is not said 
 
 import json
 import math
+import re
 import sys
 import threading
 import time
@@ -56,24 +57,38 @@ LISTENING, BLUE = (0.12, 0.56, 1.0), (0.09, 0.17, 0.58)
 EVERY_SPACE, STAYS_PUT, NOT_IN_TURN, OVER_FULL_SCREEN = 1 << 0, 1 << 4, 1 << 6, 1 << 8
 STATUS_LEVEL = 25
 KEEPS_YOUR_APP_IN_FRONT = 1 << 7
+LINES = 1 << 0 | 1 << 1  # text in lines, each as high as its font
 
 COLORS = {  # light, plain, deep: from the tip of the cursor to its tail
     "act": (0x5FF0E4, 0x1F8FFF, 0x3A35E8),
     "ask": (0xFFE08A, 0xFFB020, 0xE07A00),
+    "warn": (0xFFE08A, 0xFFB020, 0xE07A00),
     "done": (0x9BF5C4, 0x22C07A, 0x0B8F62),
     "bad": (0xFF9DAE, 0xF2415F, 0xB81440),
 }
 WHITE, INK, SHADE, CARD = 0xFFFFFF, 0x0A1024, 0x050A1E, 0x0E1430
-PARTS = ("title", "frame", "card", "echo", "sweep", "check")  # what a state can switch on, next to the cursor
-SHOWS = {"listen": {"echo"}, "think": {"sweep"}, "done": {"check"}}
+SPEAKS = ("act", "say", "ask", "warn")  # its card has something to tell you, so your voice does not take it away
+PARTS = ("card", "echo", "sweep", "check", "glow")  # what a state can switch on, next to the cursor
+SHOWS = {"listen": {"echo"}, "think": {"sweep"}, "done": {"check"}, "ask": {"glow"}, "warn": {"glow"}}
 SILENCE = 2.0  # seconds without a voice, then it stops listening beside your pointer
-STAYS = {"act": 12, "ask": 95, "think": 60, "press": 1.2, "done": 1.2, "bad": 2.0}  # seconds, then it fades out
+STAYS = {
+    "act": 12,
+    "say": 130,
+    "warn": 20,
+    "ask": 95,
+    "think": 60,
+    "press": 1.2,
+    "done": 1.2,
+    "bad": 2.0,
+}  # seconds, then it fades out
 SEEN = 0.5  # seconds that a press or a message needs before your voice may take the cursor away
 APPEARS, FADES, TURNS_COLOR = 0.12, 0.25, 0.18
 JUMP, JUMPED = 0.2, 0.12  # with Reduce Motion: the whole change of place, and when it is there
 ONE_PICTURE = 1 / 60  # seconds that macOS takes to show what it was told
 CARD_HEIGHT, WIDEST, MARGIN = 26, 260, 8
+MOST_LINES = 6  # of a sentence that explains something
 BESIDE, ROOM = (22, 18), 48  # from your pointer to the cursor, and what the cursor and its arcs need
+TOUCH = 0.5  # seconds that the light of a press needs to spread and to go
 
 
 def _color(red, green, blue):
@@ -168,6 +183,20 @@ def _line(inside, path, color, width, fill=None):
     return line
 
 
+def _light(inside, radius, at=(0, 0)):
+    """A round light without an edge."""
+    light = _layer(Q.CAGradientLayer, inside)
+    light.setType_("radial")
+    light.setAnchorPoint_((0.5, 0.5))  # it grows from its middle
+    light.setBounds_(((0, 0), (2 * radius, 2 * radius)))
+    light.setPosition_(at)
+    light.setStartPoint_((0.5, 0.5))
+    light.setEndPoint_((1, 1))
+    light.setLocations_([0, 0.35, 1])
+    light.setOpacity_(0.0)
+    return light
+
+
 def _sharpen(layer, scale):
     """New layers are made for old screens. Without this, the shapes and the words are blurry."""
     layer.setContentsScale_(scale)
@@ -236,6 +265,17 @@ def _words(text, menu="", newest=False):
     return words
 
 
+def _sentence(text):
+    """A whole sentence in a few lines, and its size. (A text layer breaks the lines at the same places.)"""
+    text = re.sub(r" (?=[€$£%:;!?»])", "\u00a0", text)  # "10 €" stays in one line
+    while True:
+        words = NSAttributedString.alloc().initWithString_attributes_(text, _style(13, 0.23, 1.0))
+        (_, (wide, high)) = words.boundingRectWithSize_options_((WIDEST, 1000), LINES)
+        if high <= MOST_LINES * 16.5 or len(text) < 20:
+            return words, (math.ceil(wide) + 2, math.ceil(high))
+        text = text[: int(len(text) * 0.9)].rstrip(" ….,") + "…"
+
+
 def _written(text, menu):
     words = NSAttributedString.alloc().initWithString_attributes_(text, _style(12.5, 0.23, 1.0))
     if not menu:
@@ -243,6 +283,10 @@ def _written(text, menu):
     both = NSMutableAttributedString.alloc().initWithString_attributes_(menu + "   ", _style(11, 0, 0.62))
     both.appendAttributedString_(words)
     return both
+
+
+def _card_height(high):
+    return max(CARD_HEIGHT, high + 14) if high else CARD_HEIGHT
 
 
 def _width(words):
@@ -297,30 +341,30 @@ def _area(box):
     return None
 
 
-def _card_at(near, x, below, above, width, right=MARGIN):
+def _card_at(near, x, below, above, width, right=MARGIN, height=CARD_HEIGHT):
     """The corner of a card: below the thing, or above when there is no room, and always whole on the display."""
     left, top, w, h = _display_at(near)
-    y = below if below + CARD_HEIGHT + MARGIN <= top + h else above
+    y = below if below + height + MARGIN <= top + h else above - height
     x = max(left + MARGIN, min(x, left + w - right - width))
     return x, max(top + MARGIN, y)
 
 
-def _card_for_button(box, width):
+def _card_for_button(box, width, height=CARD_HEIGHT):
     """Under the button and under the cursor on it, so that neither hides the words."""
     x, y, w, h = box
     tip = (x + w / 2, y + h / 2)
     below = min(max(y + h + 12, tip[1] + 32), tip[1] + 64)  # in a very big box: near the cursor
-    above = max(y - 12, tip[1] - 40) - CARD_HEIGHT
-    return _card_at(tip, tip[0] - width / 2, below, above, width)
+    above = max(y - 12, tip[1] - 40)
+    return _card_at(tip, tip[0] - width / 2, below, above, width, height=height)
 
 
 def _card_for_menu(title, width):
     """Where the menu would open, or near the top of the main display when the title has no place."""
     if title:
         x, y, _, h = title
-        return _card_at((x, y), x, y + h + 6, y - 6 - CARD_HEIGHT, width, right=30)  # the cursor hangs from its end
+        return _card_at((x, y), x, y + h + 6, y - 6, width, right=30)  # the cursor hangs from its end
     left, top, w, _ = _areas()[0]
-    return _card_at((left, top), left + (w - width) / 2, top + 90, top + 90, width)
+    return _card_at((left, top), left + (w - width) / 2, top + 90, top + 90 + CARD_HEIGHT, width)
 
 
 def _end_of(corner, width):
@@ -349,17 +393,12 @@ class Stage:
         self.sky.setBounds_(area)
         self.sky.setOpacity_(0.0)
         self.scale, self.panel = scale, None
-        self.title = _layer(inside=self.sky)
-        self.title.setCornerRadius_(5)
-        self.frame = _layer(inside=self.sky)
-        self.halo = _line(self.frame, None, _rgb(WHITE, 0.85), 4.5)
-        self.border = _line(self.frame, None, None, 2)
         self.wake = _line(self.sky, None, _rgb(COLORS["act"][1], 0.45), 3)
         self.wake.setOpacity_(0.0)
         self._make_card()
-        self.rings = [_line(self.sky, _circle(26), None, width) for width in (2.4, 1.8)]
-        for ring in self.rings:
-            ring.setOpacity_(0.0)
+        self.touch = _light(self.sky, 30)
+        self.ring = _line(self.sky, _circle(24), None, 1.5)
+        self.ring.setOpacity_(0.0)
         self._make_cursor()
         _sharpen(self.sky, scale)
         self.shown, self.alpha = None, 0.0  # what macOS was told last
@@ -389,6 +428,7 @@ class Stage:
         self.sweep = _layer(inside=self.body)
         self.sweep.setPosition_((9, 9))
         self._seen_on_blue(self.sweep, _arc(23, math.radians(70)), 1.0, 2.6)
+        self.glow = _light(self.body, 32, (9, 9))
         self.dart = _layer(inside=self.body)
         shape = _dart()
         shadow = _line(self.dart, shape, None, 0, _rgb(INK))
@@ -428,25 +468,21 @@ class Stage:
         before = self.shown[1] if self.shown else set(PARTS)
         same_color = self.shown and self.shown[0] == color and self.shown[2] == strong
         self.shown = color, parts, strong, calm
-        with drawing(TURNS_COLOR if self.alpha else 0.0):  # when it appears, the whole of it does: you see the target
+        with drawing(TURNS_COLOR if self.alpha else 0.0):  # when it appears, the whole of it does
             if not same_color:
                 self._dress(color, strong)
             for name in parts ^ before:
                 getattr(self, name).setOpacity_(1.0 if name in parts else 0.0)
         self._repeat(self.sweep, "transform.rotation.z", (0, 2 * math.pi), 1.1, "sweep" in parts and not calm)
-        for name in ("frame", "title"):
-            waits = color == "ask" and name in parts and not calm
-            self._repeat(getattr(self, name), "opacity", (1.0, 0.55, 1.0), 1.2, waits)
+        self._repeat(self.glow, "opacity", (1.0, 0.45, 1.0), 1.6, "glow" in parts and not calm)
 
     def _dress(self, color, strong):
         light, plain, deep = COLORS[color]
         self.paint.setColors_([_rgb(light), _rgb(plain), _rgb(deep)])
-        self.border.setStrokeColor_(_rgb(plain))
-        self.border.setFillColor_(_rgb(plain, 0.10))
-        self.title.setBackgroundColor_(_rgb(plain, 0.28))
         self.dot.setBackgroundColor_(_rgb(plain))
-        for ring in self.rings:
-            ring.setStrokeColor_(_rgb(plain))
+        self.glow.setColors_([_rgb(plain, 0.6), _rgb(plain, 0.32), _rgb(plain, 0.0)])
+        self.touch.setColors_([_rgb(WHITE, 0.95), _rgb(plain, 0.55), _rgb(plain, 0.0)])  # white: on a blue button
+        self.ring.setStrokeColor_(_rgb(light))
         self.edge.setStrokeColor_(_rgb(INK, 0.8 if strong else 0.3))
         self.edge.setLineWidth_(7 if strong else 5)
         self.white.setLineWidth_(5 if strong else 3.6)
@@ -472,28 +508,21 @@ class Stage:
 
     def clear(self):
         self.look("act", ())
-        for layer in (self.body, self.dart, self.wake, *self.rings):
+        for layer in (self.body, self.dart, self.wake, self.touch, self.ring):
             layer.removeAllAnimations()
 
     # where things are
-    def around(self, box, is_title):
-        x, y, w, h = box
+    def write(self, words, width, high=0):
+        """`high`: of a sentence in several lines."""
+        height, card = high or words.size().height, _card_height(high)
         with drawing():
-            if is_title:
-                self.title.setFrame_(((x, y), (w, h)))
-                return
-            path = _rounded(x - 4, y - 4, w + 8, h + 8)
-            self.halo.setPath_(path)
-            self.border.setPath_(path)
-
-    def write(self, words, width):
-        height = words.size().height
-        with drawing():
-            self.card.setBounds_(((0, 0), (width, CARD_HEIGHT)))
-            self.card.setShadowPath_(_rounded(0, 0, width, CARD_HEIGHT))
+            self.card.setBounds_(((0, 0), (width, card)))
+            self.card.setShadowPath_(_rounded(0, 0, width, card))
+            self.words.setWrapped_(bool(high))
             self.words.setString_(words)
-            middle = round((CARD_HEIGHT - height) / 2 * self.scale) / self.scale  # between two pixels it is blurry
+            middle = round((card - height) / 2 * self.scale) / self.scale  # between two pixels it is blurry
             self.words.setFrame_(((22, middle), (width - 30, height)))
+            self.dot.setPosition_((10, middle + 5 if high else 9.5))  # beside the first line
 
     def put(self, place=None, card=None, voice=None):
         """`voice`: how strong the arcs are, and how big."""
@@ -557,11 +586,13 @@ class Stage:
         self.put(place)
 
     def press(self, at, calm):
-        plain = COLORS["act"][1]
-        self.border.addAnimation_forKey_(_values("fillColor", [_rgb(plain, 0.24), _rgb(plain, 0.10)], 0.45), "press")
-        self.title.addAnimation_forKey_(
-            _values("backgroundColor", [_rgb(plain, 0.6), _rgb(plain, 0.28)], 0.45), "press"
-        )
+        """A light where the tip touches. It spreads and goes, and nothing stays around the button."""
+        fades = _values("opacity", [0.0, 1.0, 0.0], TOUCH, [0.0, 0.15, 1.0])
+        with drawing():
+            self.touch.setPosition_(at)
+            self.ring.setPosition_(at)
+        spreads = () if calm else (_values("transform.scale", [0.3, 1.0], TOUCH),)
+        self.touch.addAnimation_forKey_(self._slows_down(_together(TOUCH, fades, *spreads)), "press")
         if calm:
             return
         spring = Q.CASpringAnimation.animationWithKeyPath_("transform.scale")
@@ -572,16 +603,14 @@ class Stage:
         spring.setToValue_(1.0)
         spring.setDuration_(spring.settlingDuration())
         self.dart.addAnimation_forKey_(spring, "press")
-        with drawing():
-            for n, ring in enumerate(self.rings):
-                ring.setPosition_(at)
-                wave = _together(
-                    0.45,
-                    _values("path", [_circle(4), _circle(26)], 0.45),
-                    _values("opacity", [0.8, 0.0], 0.45),
-                )
-                wave.setBeginTime_(Q.CACurrentMediaTime() + 0.08 * n)
-                ring.addAnimation_forKey_(wave, "press")
+        wave = _together(
+            TOUCH, _values("path", [_circle(3), _circle(24)], TOUCH), _values("opacity", [0.9, 0.0], TOUCH)
+        )
+        self.ring.addAnimation_forKey_(self._slows_down(wave), "press")
+
+    def _slows_down(self, change):
+        change.setTimingFunction_(Q.CAMediaTimingFunction.functionWithName_("easeOut"))
+        return change
 
     def shake(self):
         steps = [5 * math.sin(6 * math.pi * n / 24) * (1 - n / 24) for n in range(25)]
@@ -658,8 +687,9 @@ class Aim:
 
 
 class Halo:
-    """The cursor that goes to the next button, with a frame around it and its name. Your own pointer stays
-    where your hand left it. Every method can be called from any thread, returns at once and never fails."""
+    """The cursor that goes to the next button and says its name. Nothing is drawn around the button. Your own
+    pointer stays where your hand left it. Every method can be called from any thread, returns at once and never
+    fails."""
 
     def __init__(self):
         # any thread, with the lock
@@ -670,7 +700,7 @@ class Halo:
         self.state, self.turn, self.since = None, 0, 0.0  # None: nothing is on the screen
         self.drawn, self.flown = None, None  # an Aim, and (the flight, when it left)
         self.goal = self.heads_for = (0.0, 0.0)  # where the tip must be, and where its last flight ends
-        self.text, self.width = "", 0  # of the card
+        self.text, self.width, self.height = "", 0, CARD_HEIGHT  # of the card
         self.link, self.at, self.pace, self.ticked = None, (0.0, 0.0), (0.0, 0.0), 0.0
         self.level, self.heard, self.heard_at = 0.0, 0.0, 0.0
         self._soon(self._ready)  # the first cursor must not wait for its sheets
@@ -678,15 +708,15 @@ class Halo:
         sys.setswitchinterval(0.0005)  # seconds, not 5 ms: how long a busy thread may keep Python from the drawing
 
     # ---- for everybody
-    def show(self, box, label="", menu=None):
+    def show(self, box, label="", menu=None, says=""):
         """Go to the box. Returns the seconds until the tip is inside it, 0.0 when it is there or when
         there is nowhere to go. `menu`: the box is the title of a closed menu, and the label is in it. The
-        whole path, "View > Zoom In", without a label is fine too."""
+        whole path, "View > Zoom In", without a label is fine too. `says`: a sentence about it, instead of its name."""
         try:
             label, menu = _one_line(label), _one_line(menu)
             if menu and not label and ">" in menu:
                 menu, _, label = (part.strip() for part in menu.rpartition(">"))
-            return self._show(_area(box), label, menu[:24])
+            return self._show(_area(box), label, menu[:24], _one_line(says, 600))
         except Exception as e:
             print("overlay:", e)
             return 0.0
@@ -698,6 +728,14 @@ class Halo:
     def leave(self):
         """What it points at will not be pressed."""
         self._end_with(self._leave)
+
+    def says(self, text):
+        """A sentence that is about no place: it stays where it is."""
+        self._soon(self._say, "say", _one_line(text, 600))
+
+    def warns(self, text):
+        """Somebody tries to trick you."""
+        self._soon(self._say, "warn", _one_line(text, 600))
 
     def asks(self, text):
         """It waits for your yes or no."""
@@ -728,16 +766,16 @@ class Halo:
             self.asked = None  # the same box is a new flight from now on
             self._soon(draw)
 
-    def _show(self, box, label, menu):
+    def _show(self, box, label, menu, says=""):
         if box is None and not menu:
-            self.leave()
+            self.says(says) if says else self.leave()
             return 0.0
         asked, now = (box, menu, label if menu else ""), time.monotonic()
         with self.lock:  # so that the drawings come in the same order as the plans
             if self.asked != asked:
                 self.aim, self.asked = self._plan(box, label, menu, now), asked
             aim = self.aim
-            self._soon(self._go, aim, label)
+            self._soon(self._go, aim, label, says)
         return max(0.0, aim.began + aim.contact - now)
 
     def _plan(self, box, label, menu, now):
@@ -780,13 +818,12 @@ class Halo:
             stage.panel = _panel(frame, stage.sky)
             self.stages.append(stage)
 
-    def _go(self, aim, label):
+    def _go(self, aim, label, says=""):
         self._ready()
         new = aim is not self.drawn
         self.drawn = aim
-        if new and aim.box:
-            self._each("around", aim.box, bool(aim.menu))
-        self._enter("act", label, aim.menu, aim if new else None)
+        says = "" if aim.menu else says  # there the name shows which entry of the menu it is
+        self._enter("say" if says else "act", says or label, aim.menu, aim if new else None)
 
     def _head_for(self, end, hidden, aim=None):
         """Fly there from where it is, as fast as it goes now. With an aim: in the time that show() promised."""
@@ -833,7 +870,9 @@ class Halo:
 
     def _listen(self, level, words):
         level = min(1.0, max(0.0, float(level)))
-        if self.state != "listen" and (not level or self.state in ("act", "ask") or self._to_be_seen() > 0):
+        if self.state != "listen" and (
+            not level or self.state in ("act", "say", "ask", "warn") or self._to_be_seen() > 0
+        ):
             return  # a level of 0 is the end of a voice: it comes when the button is perhaps pressed already
         self.heard, self.heard_at = level, time.monotonic()
         if self.state == "listen":
@@ -862,7 +901,7 @@ class Halo:
         self._enter("think", None if self.link else "")
 
     def _leave(self):
-        if self.state in ("act", "ask", "think"):
+        if self.state in (*SPEAKS, "think"):
             self._fade()
 
     def _fade(self):
@@ -912,8 +951,6 @@ class Halo:
         parts = set(SHOWS.get(state, ()))
         if self.text:
             parts.add("card")
-        if self.drawn and self.drawn.box:
-            parts.add("title" if self.drawn.menu else "frame")
         self._each("look", state if state in COLORS else "act", parts)
         self._each("fade", 1.0, APPEARS)
         if hidden:
@@ -932,23 +969,28 @@ class Halo:
             self._fade()
 
     def _write(self, text, menu):
-        words = _words(text, menu, newest=self.state == "listen")
-        width = _width(words)
-        self._each("write", words, width)
+        if self.state in ("say", "warn") and text:
+            words, (wide, high) = _sentence(text)
+            width = wide + 32
+        else:
+            words, high = _words(text, menu, newest=self.state == "listen"), 0
+            width = _width(words)
+        self.height = _card_height(high)
+        self._each("write", words, width, high)
         if self.drawn is None:
             corner = self._card_beside(width)
         elif self.drawn.menu:
             corner = _card_for_menu(self.drawn.box, width)
             self.goal = _end_of(corner, width)
         else:
-            corner = _card_for_button(self.drawn.box, width)
+            corner = _card_for_button(self.drawn.box, width, self.height)
             self.goal = self.drawn.flight.end
         self.width = width
         self._each("put", None, corner)
 
     def _card_beside(self, width):
         x, y = self.at if self.link else self.goal
-        return _card_at((x, y), x - 6, y + 54, y - 12 - CARD_HEIGHT, width)
+        return _card_at((x, y), x - 6, y + 54, y - 12, width, height=self.height)
 
     def _each(self, name, *args):
         for stage in self.stages:

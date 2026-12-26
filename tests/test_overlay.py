@@ -89,7 +89,7 @@ def test_it_flies_from_your_pointer_to_the_middle_of_the_button(scene):
     seconds = scene.halo.show(SEND, "Send")
     (flight,) = scene.flights
     assert flight.start == scene.pointer and flight.end == MIDDLE and 0.1 < seconds < flight.total < 0.42
-    assert visible(scene) == {"frame", "card"} and scene.stage.panel.shown  # you see the target before it is there
+    assert visible(scene) == {"card"} and scene.stage.panel.shown  # you read the name before it is there
     assert scene.stage.place() == MIDDLE
 
 
@@ -157,7 +157,7 @@ def test_without_a_place_it_does_not_fly_to_the_corner(scene, nowhere):
 def test_a_menu_command_has_its_name_under_the_title_of_the_menu(scene):
     title = (200, 0, 50, 24)
     assert 0 < scene.halo.show(title, "Previous Chat", "View") < 0.42
-    assert visible(scene) == {"title", "card"}
+    assert visible(scene) == {"card"}
     corner, size = scene.stage.card.position(), scene.stage.card.bounds().size
     assert (corner.x, corner.y) == (200, 24 + 6)
     assert str(scene.stage.words.string().string()).split() == ["View", "Previous", "Chat"]
@@ -183,13 +183,40 @@ def test_the_whole_path_of_a_command_is_enough(scene):
 def test_a_press_then_it_leaves_and_starts_from_your_pointer_again(scene):
     scene.wait(scene.halo.show(SEND, "Send"))
     scene.halo.pressed()
-    assert all(part.animationForKey_("press") for part in (*scene.stage.rings, scene.stage.dart))
+    assert all(part.animationForKey_("press") for part in (scene.stage.touch, scene.stage.ring, scene.stage.dart))
     scene.wait(1.1)
     assert scene.stage.panel.shown
     scene.wait(0.5)
     assert not scene.stage.panel.shown and scene.halo.aim is None
     scene.halo.show(SEND, "Send")
     assert scene.flights[-1].start == scene.pointer
+
+
+def _box_of(layer, sky):
+    path = layer.path() if hasattr(layer, "path") else None
+    return sky.convertRect_fromLayer_(overlay.Q.CGPathGetBoundingBox(path) if path else layer.bounds(), layer)
+
+
+@pytest.mark.parametrize("menu", ["", "View"])
+def test_nothing_is_drawn_around_what_it_presses(scene, menu):
+    """No frame, no colored box: not on the way, not at the press and not while it asks."""
+    for step in (lambda: scene.halo.show(SEND, "Send", menu), scene.halo.pressed, lambda: scene.halo.asks("Sure?")):
+        scene.wait(step() or 0)
+        for layer in scene.stage.sky.sublayers():
+            if layer.opacity() > 0:
+                box = _box_of(layer, scene.stage.sky)
+                assert not overlay.Q.CGRectContainsRect(box, overlay.Q.CGRectMake(*SEND))
+    assert visible(scene) == {"glow", "card"}  # it waits for you
+
+
+@pytest.mark.parametrize("calm", [False, True])
+def test_while_it_waits_for_you_its_light_breathes(monkeypatch, calm):
+    monkeypatch.setattr(overlay, "_calm", lambda: calm)
+    stage = overlay.Stage(((0, 0), (1600, 1000)), 2.0)
+    stage.look("ask", {"glow"})
+    assert stage.glow.opacity() == 1 and bool(stage.glow.animationForKey_("again")) != calm
+    stage.look("act", ())
+    assert stage.glow.opacity() == 0 and not stage.glow.animationForKey_("again")
 
 
 def test_it_leaves_without_a_press(scene):
@@ -252,7 +279,7 @@ def test_you_see_a_press_also_while_you_go_on_talking(scene):
     scene.halo.pressed()
     scene.wait(0.1)
     scene.halo.listens(0.8, "and then")
-    assert scene.halo.state == "press" and visible(scene) == {"frame", "card"}
+    assert scene.halo.state == "press" and visible(scene) == {"card"}
     scene.wait(overlay.SEEN)
     scene.halo.listens(0.8, "and then")
     assert scene.halo.state == "listen" and scene.step
@@ -280,6 +307,19 @@ def test_a_voice_disturbs_neither_a_flight_nor_a_question(scene):
     assert len(scene.flights) == 1
 
 
+def test_a_warning_stays_while_you_talk_and_goes_when_you_order_something(scene):
+    scene.halo.listens(1.0, "look")
+    scene.halo.warns("This is not the post: the address is colis-suivi.top. Do not give your card.")
+    assert scene.halo.state == "warn" and visible(scene) == {"glow", "card"}
+    scene.halo.listens(1.0, "oh")
+    assert scene.halo.state == "warn" and scene.halo.text.startswith("This is not the post")
+    scene.halo.show(SEND, "Send")
+    assert scene.halo.state == "act"
+    scene.halo.warns("Do not pay.")
+    scene.halo.leave()
+    assert scene.halo.state == "fade"
+
+
 def test_a_longer_question_in_a_menu_keeps_its_words_readable(scene):
     scene.halo.show((200, 0, 50, 24), "Close", "File")
     scene.halo.asks("Press “Close all the windows”?")
@@ -292,10 +332,10 @@ def test_it_thinks_where_it_is(scene):
     scene.halo.thinks()
     assert visible(scene) == {"sweep", "card"} and scene.step
     scene.wait(scene.halo.show(SEND, "Send"))
-    assert visible(scene) == {"frame", "card"} and scene.step is None
+    assert visible(scene) == {"card"} and scene.step is None
     scene.halo.pressed()
     scene.halo.thinks()
-    assert visible(scene) == {"frame", "card"}  # first you see what was pressed
+    assert visible(scene) == {"card"}  # first you see what was pressed
     scene.wait(0.6)
     assert visible(scene) == {"sweep"} and scene.stage.place() == MIDDLE
     scene.halo.done("Sent")
@@ -336,10 +376,12 @@ def test_less_motion(scene, monkeypatch):
     scene.halo.show((100, 100, 60, 24), "Back")
     assert scene.flights == [(MIDDLE, (130, 112))]  # it fades out here and in there
     scene.halo.pressed()
+    (seen,) = scene.stage.touch.animationForKey_("press").animations()
+    assert seen.keyPath() == "opacity"  # you still see the press, but nothing grows
     scene.halo.fails("no")
-    assert not scene.stage.dart.animationKeys()
+    assert not scene.stage.dart.animationKeys() and not scene.stage.ring.animationKeys()
     scene.halo.asks("Sure?")
-    assert not scene.stage.frame.animationForKey_("again")
+    assert visible(scene) == {"glow", "card"}
 
 
 def test_every_method_from_any_thread_before_anything_is_shown(scene, capsys):

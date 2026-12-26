@@ -88,6 +88,116 @@ def test_when_nothing_changed_it_is_asked_once_more(desk):
     assert d.hands.did == [("click", "Mute (m)")]  # not pressed again: it may be a switch
 
 
+def redrawn(d, times=1):
+    """The page draws itself again just before each of the first presses: the old button is not there any more."""
+    gone = iter([False] * times)
+    d.hands.still_there = lambda el: next(gone, True)
+
+
+def test_a_button_that_was_drawn_again_is_found_again(desk):
+    d = desk("")
+    redrawn(d)
+    d.brain.turns = [[f"click {number(d, 'Pause (k)')}\nend"]]
+    assert d.dive("pause the video") == "Done: Pause (k)" and len(d.brain.prompts) == 1
+    assert d.hands.did == [("click", "Pause (k)")] and "missed" not in d.log.history()[-1]
+
+
+def without_it(screen):
+    screen.elements = [e for e in screen.elements if e.label != "Pause (k)"]
+
+
+def two_others(screen):
+    without_it(screen)
+    screen.elements += [Element(300 + n, "button", "Pause (k)", rect=(n, 5, 9, 9)) for n in (1, 2)]
+
+
+@pytest.mark.parametrize("other", [
+    lambda s: setattr(s, "title", "Another video"), lambda s: setattr(s, "app", "Mail"), without_it, two_others,
+])  # fmt: skip
+def test_the_same_name_somewhere_else_is_not_pressed(desk, other):
+    d = desk("")
+    pause, look, looks = number(d, "Pause (k)"), d.hands.look, []
+    d.brain.turns = [[f"click {pause}\nend"], ["end"], ["end"]]
+
+    def changed():
+        screen = look()
+        looks.append(screen)
+        if len(looks) > 1:
+            other(screen)
+        return screen
+
+    d.hands.look = changed
+    redrawn(d)
+    d.dive("pause the video")
+    assert d.hands.did == []
+
+
+def test_your_yes_was_for_the_button_that_you_saw(desk):
+    d = desk("", app="Mail", page="")
+    d.hands.mail = {"To": "ann@example.com", "Subject": "", "Message body": "hello"}
+    d.brain.turns = [[f"click {number(d, 'Send')}\nend"], ["end"], ["end"]]
+    redrawn(d)
+    d.dive("send the mail")
+    assert len(d.hands.asked) == 1 and d.hands.did == [] and "not done, it was gone" in d.brain.prompts[1]
+
+
+def test_a_press_that_did_not_work_is_never_called_done(desk):
+    """The note was "the screen changed", and the model answered "The video is paused." while it went on playing."""
+    d = desk("")
+    pause = number(d, "Pause (k)")
+    redrawn(d, 2)  # also the new one
+    d.brain.turns = [[f"click {pause}\nend"], ['end "The video is paused."'], [f"click {pause}\nend"]]
+    assert d.dive("pause the video") == "Done: Pause (k)" and d.hands.did == [("click", "Pause (k)")]
+    assert 'click 80 "Pause (k)": not done, it was gone' in d.brain.prompts[1].replace(f"click {pause}", "click 80")
+    assert "your last move did not work" in d.brain.prompts[2]
+    assert not any("I see no change" in prompt for prompt in d.brain.prompts)  # that says: it may have worked
+    kept = d.log.history()[-1]
+    assert kept["moves"] == ['click "Pause (k)"'] and kept["missed"][0].startswith('click "Pause (k)": not done')
+
+
+def test_it_is_believed_the_second_time(desk):
+    """You paused it yourself meanwhile."""
+    d = desk("")
+    redrawn(d, 2)
+    d.brain.turns = [[f"click {number(d, 'Pause (k)')}\nend"], ['end "It is paused."'], ['end "It is paused."']]
+    assert d.dive("pause the video") == "It is paused." and len(d.brain.prompts) == 3
+
+
+def test_a_press_that_failed_may_be_tried_again(desk):
+    d, click, tries = desk(""), None, []
+    click, mute = d.hands.click, number(d, "Skip")
+
+    def covered_at_first(*a):
+        tries.append(a)
+        if len(tries) == 1:
+            raise RuntimeError("something covers that button")
+        return click(*a)
+
+    d.hands.click = covered_at_first
+    d.brain.turns = [[f"click {mute}\nend"]] * 2
+    assert d.dive("get rid of the ad") == "Done: Skip" and len(tries) == 2
+    assert "refused" not in d.brain.prompts[1] and "something covers that button" in d.brain.prompts[1]
+
+
+def test_the_journal_does_not_keep_what_you_wrote_when_it_failed(desk):
+    d = desk("", app="Mail", page="")
+    d.hands.mail = {"To": "", "Subject": "", "Message body": ""}
+
+    def full(screen, el, text, **_):
+        raise RuntimeError(f"no room for {text}")
+
+    d.hands.type = full
+    d.brain.turns = [[f'type {number(d, "Message body")} "the pancakes are ready"'], ["end"], ["end"]]
+    d.dive("write to Ann about breakfast")
+    kept = d.log.history()[-1]
+    assert kept["missed"] and "pancakes" not in str(kept)
+
+
+def test_an_address_is_told_by_its_name(desk):
+    d = desk("open https://www.youtube.com/results?search_query=a+very+long+song+with+many+words\nend", page="")
+    assert d.dive("that song with many words") == "Done: Open YouTube"
+
+
 PLAIN, OTHER_ICON, MOUSE_OVER_IT = bytes(48), bytes(40) + b"\xc8" * 8, b"\x0c" * 48
 
 

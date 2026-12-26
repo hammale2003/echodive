@@ -64,6 +64,10 @@ class Element:
         return json.dumps(text, ensure_ascii=False)
 
 
+def is_in(box, at):
+    return box[0] <= at[0] < box[0] + box[2] and box[1] <= at[1] < box[1] + box[3]
+
+
 def _rounded(x, y):
     return round(x), round(y)
 
@@ -104,6 +108,7 @@ class Screen:
     places: list = field(default_factory=list, compare=False)  # points that a model chose in the picture
     browser: bool = field(default=False, compare=False)  # does this app show pages of the web? macOS knows that
     page: str = field(default="", compare=False)  # the address that a browser shows. Only code uses it
+    spots: dict = field(default_factory=dict, compare=False)  # where each of the texts stands
 
     @property
     def size(self):
@@ -156,7 +161,7 @@ class Screen:
 
     def refresh(self, newer):
         """Take what does not count from a newer look that is the same()."""
-        self.texts = newer.texts
+        self.texts, self.spots = newer.texts, newer.spots
         for mine, new in zip(self.elements, newer.elements, strict=True):
             mine.value, mine.rect, mine.ref = new.value, new.rect, new.ref
             mine.told, mine.cursor = new.told, new.cursor
@@ -180,6 +185,22 @@ class Screen:
             elif ((e.role, e.label) if e.role == "slider" else (e.role, e.label, e.value)) not in old:
                 out.append(f"“{e.label}” is now “{e.value[:40]}”" if mine else f"{e.role} “{e.label}”")
         return out
+
+    def _place_of(self, text, spot):
+        x, y, w, h = self.spots.get(text) or (0, 0, 0, 0)
+        return " @{},{}".format(*spot(x + w / 2, y + h / 2)) if spot and w and h else ""
+
+    def thing_at(self, at):
+        """The smallest thing or text at a point of the screen, or None."""
+        texts = [Element(0, "text", text, rect=box) for text, box in self.spots.items()]
+        things = [e for e in [*self.elements, *texts] if at and e.role != "menu" and is_in(e.rect, at)]
+        return min(things, key=lambda e: e.rect[2] * e.rect[3], default=None)
+
+    def things(self, most):
+        """Everything that can be explained: what you can press, and the texts between."""
+        texts = [Element(0, "text", text, rect=self.spots.get(text, (0, 0, 0, 0))) for text in self.texts]
+        there = [e for e in self.elements if e.role != "menu" and e.label != CLOSE_WINDOW and (e.label or e.value)]
+        return there[: max(most - len(texts), most // 2)] + texts[: max(most - len(there), most // 2)]
 
     def written(self):
         """What an approval is about: the app and what stands in its fields."""
@@ -217,5 +238,5 @@ class Screen:
 
         lines += self.layout.lines(line) if lists else map(line, self.elements)
         if self.texts:
-            lines.append("TEXT ON SCREEN: " + " | ".join(self.texts))
+            lines.append("TEXT ON SCREEN: " + " | ".join(f"{t}{self._place_of(t, spot)}" for t in self.texts))
         return "\n".join(lines)

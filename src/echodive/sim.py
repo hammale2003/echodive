@@ -4,7 +4,7 @@ import re
 from urllib.parse import unquote_plus
 
 from .brains.openai import Answer
-from .core import prompts
+from .core import prompts, tricks
 from .core.gate import SETTINGS, joins
 from .core.prompts import AFTER, FOR_THE_MAC, JUDGE, LATER, MEANS, PLAN
 from .core.screen import FIELDS, Element, Screen
@@ -19,6 +19,7 @@ class PretendMac:
         self.yes, self.say = yes, say or (lambda text: None)
         self.app, self.writing, self.sent = "Mail", False, False
         self.body, self.did, self.asked, self.pointed = "", [], [], []
+        self.explained, self.mouse, self.marked = [], None, ""  # what was said about what, and what you mean by "this"
 
     def look(self):
         if self.app != "Mail":
@@ -120,11 +121,22 @@ class PretendMac:
     def same_window(self, screen):
         return True
 
+    def meant(self, screen):
+        return self.mouse, self.marked
+
+    def idle(self):
+        return 0.0
+
+    def says(self, text):
+        self.explained.append(("", text))
+
     def point_at_nothing(self):
         pass
 
-    def point(self, el):
+    def point(self, el, says=""):
         self.pointed.append(el.label)
+        if says:
+            self.explained.append((el.label, says))
         return el.rect, 0.0
 
     def settle(self):
@@ -370,6 +382,7 @@ class ScriptedBrain:
         self.plans = {}  # what you say: the steps of it, when it is more than one thing
         self.ways = {}  # what you say: the names of what has to be pressed for it, one after the other
         self.answers = {}  # what you ask: what the window says about it
+        self.explains = {}  # what you do not understand: (name of a thing, sentence about it), one after the other
         self.sought = {}  # what you say: the words to look for, when it is not on the screen
         self.whom = {}  # what you say: for whom that text is
         self.sends = set()  # what you say, when the text has to go out at once
@@ -378,7 +391,13 @@ class ScriptedBrain:
         self.does = {}  # what you say, or the name of a button: what the click does, when it is more than to open
         self.verdict = "no"  # is it done now? A scripted dive ends when its script says so
 
-    def think(self, system, prompt, grammar="", picture=None):
+    def think(self, system, prompt, grammar="", picture=None, like=()):
+        if system == prompts.TEACH:
+            self.prompts.append(prompt)
+            for name, text in self.explains[re.search(r'They ask: "(.*?)"', prompt)[1]]:
+                number = re.search(r"^(\d+) .*" + re.escape(name), prompt, re.M)[1]
+                yield f'say {number} "{text}"\n'
+            return
         if system == JUDGE:
             yield self.verdict
             return
@@ -390,6 +409,12 @@ class ScriptedBrain:
         system, prompt = turns[0]["content"], turns[-1]["content"]
         said = re.search(r'(?:They (?:say|ask)(?: in \w+)?: "|SAID: )(.*?)(?:"$|" \(|"\nThe click|\.? =>$)', prompt)
         said = said[1] if said else ""
+        if system == tricks.TRICK:
+            return Answer("no")
+        if system == prompts.WHOLE:
+            return Answer("yes" if len(self.explains[said]) > 1 else "no")
+        if system == prompts.WANTS:
+            return Answer(prompts.EXPLAIN if said in self.explains else "do")
         if system in (MEANS, FOR_THE_MAC, AFTER, LATER, prompts.SEARCHES):
             about = "SAID: " if system in (LATER, prompts.SEARCHES) else "HEARD: "
             return Answer(self._hear(system, prompt.partition(about)[2][:-3]))
