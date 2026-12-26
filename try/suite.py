@@ -13,12 +13,13 @@ def run(file):
     before = shutil.disk_usage(".").free
     try:
         done = subprocess.run(
-            [sys.executable, "-m", "pytest", "-q", "-x" if "--first" in sys.argv else "-q", "--maxfail=60", "--tb=short", "-p", "no:cacheprovider", str(file)],
+            [sys.executable, "-m", "pytest", "-v", "--maxfail=60", "--tb=short", "-o", "faulthandler_timeout=60", "-p", "no:cacheprovider", str(file)],
             capture_output=True, timeout=LIMIT, encoding="utf-8", errors="replace",
         )  # fmt: skip
         out = done.stdout + done.stderr
     except subprocess.TimeoutExpired as e:
-        out = (e.stdout or b"").decode("utf-8", "replace")[-6000:] + f"\nTOOK MORE THAN {LIMIT} s"
+        texts = [t.decode("utf-8", "replace") if isinstance(t, bytes) else t or "" for t in (e.stdout, e.stderr)]
+        out = texts[0][-5000:] + texts[1][-9000:] + f"\nTOOK MORE THAN {LIMIT} s"
         subprocess.run(["taskkill", "/f", "/im", "llama-server.exe"], capture_output=True)
     used = (before - shutil.disk_usage(".").free) / 1e6
     return file, out, used
@@ -33,4 +34,5 @@ for file, out, used in results:
 for file, out, used in results:
     last = out.strip().splitlines()[-1] if out.strip() else ""
     if "failed" in last or "error" in last or "TOOK" in last:
-        print(f"\n######## {file.name}\n" + "\n".join(out.strip().splitlines()[-260:]))
+        lines = [line for line in out.strip().splitlines() if " PASSED " not in line]
+        print(f"\n######## {file.name}\n" + "\n".join(lines[-260:]))
