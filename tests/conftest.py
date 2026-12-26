@@ -10,6 +10,10 @@ sys.path.insert(0, str(Path(__file__).parent))
 import fake_voice  # noqa: E402
 import pytest  # noqa: E402
 
+from echodive import system  # noqa: E402
+
+system.HERE = system.MAC  # the pretend Mac is a Mac on every computer
+
 from echodive.config import defaults  # noqa: E402
 from echodive.core.diver import Diver  # noqa: E402
 from echodive.core.logbook import Logbook  # noqa: E402

@@ -13,7 +13,7 @@ from dataclasses import replace
 from functools import partial
 from urllib.parse import urlparse
 
-from .. import brains
+from .. import brains, system
 from . import gate, prompts
 from .ahead import Answer, Early, Known, Newest, Silent
 from .choose import (
@@ -31,7 +31,6 @@ from .instinct import exactly_named, is_stop, remembered
 from .language import (
     AT_ONCE,
     EXPLAINS,
-    QUITS,
     SAYS,
     WORDS_ONLY,
     YES_OR_NO,
@@ -57,7 +56,7 @@ from .sight import Sight
 from .spoken import heard, joined, like_an_order, without_politeness, yes_or_no
 from .words import correction
 
-OFF = "Echodive is off. Switch it on in the menu bar."
+OFF = f"Echodive is off. Switch it on in {system.HERE.switch}."
 SAID_NO = "the owner said no"
 ENOUGH = "refused: this button did its work already. If the goal is reached, answer done"
 WRITES_IN = ("textfield", "textarea", "combobox")
@@ -73,13 +72,12 @@ GONE = "not done, it was gone or had another name by then. Look at the new map a
 NOT_IN_IT = "not done, the cursor is not in that field any more"
 STILL_TO_DO = "you say that this is finished, but your last move did not work. Do it now, or answer end when it is so"
 CHANGED = ". Now on the map: "
-MOVES_FOCUS = ("tab", "shift+tab", "cmd+a")  # these leave the window as it was
 # The slider itself says where it is, pointing at something changes nothing, and an app that quit is gone.
 CERTAIN = ("set", "show", "quit")
 LOOKS = ("read", "scroll", "show", "wait")  # to know more, before an answer. No window has to show that they worked
 FEW = 4  # a window with fewer readable things than this shows a drawing, a game or a page that macOS cannot describe
-LOADING = "The model on this Mac is still loading. Until then, say “Echodive” first"
-NO_ANSWER = "The model on this Mac does not answer, so say “Echodive” first"
+LOADING = f"The model on this {system.HERE.computer} is still loading. Until then, say “Echodive” first"
+NO_ANSWER = f"The model on this {system.HERE.computer} does not answer, so say “Echodive” first"
 APPEARS = 15  # seconds to wait for a button that comes by itself
 YOUR_TURN = 120  # seconds that it waits for you, when you do the steps yourself
 RESTS, LOOKS_AGAIN = (
@@ -137,6 +135,11 @@ _AGAIN = (
 
 def _simple(text):
     return " ".join(re.findall(r"\w+", plain(text)))
+
+
+def moves_focus(keys):
+    """These leave the window as it was."""
+    return keys in ("tab", "shift+tab", f"{system.HERE.main}+a")
 
 
 def _backwards(plan, said):
@@ -544,7 +547,7 @@ class Diver:
 
     def _front(self):
         screen = self.seen_ahead[0] or self.screen
-        return self.phrases.front(screen) if screen else "Finder"
+        return self.phrases.front(screen) if screen else system.HERE.files
 
     def taught(self, goal):
         """The steps you taught for this request. For a model on this Mac, those of a dive that worked count too.
@@ -670,7 +673,7 @@ class Diver:
         True: it was such a move, so nobody wrote which app that is."""
         el = self.screen.find(move.id) if move.verb == "click" else None
         keys = self.hands.keys_of(el) if el and el.role in ("command", "menuitem") else ""
-        if shortcut(move.text if move.verb == "press" else keys) != QUITS:
+        if not system.HERE.quits or shortcut(move.text if move.verb == "press" else keys) != system.HERE.quits:
             return False
         move.verb, move.id, move.text, move.risky = "quit", None, self.screen.app, False
         return True
@@ -1213,10 +1216,15 @@ class Diver:
         return True, self._do(m, screen, el) or "done"
 
     def _command_with(self, m, screen):
-        """What a shortcut does in this app stands in its menus, in whatever language: "Message > Send"."""
-        if m.verb != "press" or gate.is_free(shortcut(m.text)):
+        """What a shortcut does in this app stands in its menus, in whatever language: "Message > Send". On a PC, a
+        button of the window can say itself which keys press it."""
+        keys = shortcut(m.text) if m.verb == "press" else ""
+        if not keys or keys in system.HERE.safe_keys:
             return None
-        keys = shortcut(m.text)
+        if el := next((e for e in screen.elements if keys in e.keys.split()), None):
+            return el
+        if gate.is_free(keys):
+            return None
         return next((c for c in self.with_menus(screen).commands if self.hands.keys_of(c) == keys), None)
 
     def verdict(self, m, screen, written_in=None):
@@ -1240,9 +1248,9 @@ class Diver:
     def _is_harmless(self, el, screen):
         """A menu command that does the same as cmd+z is "Undo", also when it is called "Undo Delete". In a terminal
         you are asked about everything, and elsewhere too when you want that."""
-        if self.cfg["ask"] == "always" or plain(screen.app) in gate.TERMINALS:
+        if self.cfg["ask"] == "always" or gate.is_terminal(screen.app):
             return False
-        return el.role in ("command", "menuitem") and self.hands.keys_of(el) in gate.SAFE_KEYS
+        return el.role in ("command", "menuitem") and self.hands.keys_of(el) in system.HERE.safe_keys
 
     def _is_for_good(self, el, unclear):
         """May a press on this send, pay, publish or delete something? `unclear`: its name does not tell. "OK" gives a
@@ -1275,7 +1283,7 @@ class Diver:
     def _written_in(self, m, screen, there):
         """The field where Enter would go now. In a mail or chat app, macOS has to confirm that: a list of
         results, or you, may have moved to the message meanwhile."""
-        if m.verb == "press" and shortcut(m.text).endswith("delete"):  # a letter of a text, or all that is selected
+        if m.verb == "press" and shortcut(m.text).endswith(system.HERE.deletes):  # a letter, or all that is selected
             return self.hands.cursor(screen)
         return self.last_typed if there or m.verb != "press" or not gate.is_chat(screen.app) else None
 
@@ -1614,7 +1622,7 @@ class Dive:
     def _quit_what_you_named(self, said):
         """ "Close WhatsApp" while you look at Notes: nothing in this window does that, and a small model would press
         what looks a little like it."""
-        apps = self.d.phrases.apps_in(said) - {gate.ALWAYS_OPEN}
+        apps = self.d.phrases.apps_in(said) - {system.HERE.always_open}
         one = len(apps) == 1 and self.d.listens and self.d.quits(said)
         return self._do_it(Move("quit", text=apps.pop())) if one else None
 
@@ -1999,7 +2007,8 @@ class Dive:
         """When a cloud brain fails, your local model takes over. Never the other way round:
         the text of your screen must not start leaving the Mac by itself."""
         if self.problem:  # the local one does not work either, so say what went wrong first
-            raise brains.BrainError(f"{self.problem}\n\nNo model on this Mac could take over: {problem}")
+            here = system.HERE.computer
+            raise brains.BrainError(f"{self.problem}\n\nNo model on this {here} could take over: {problem}")
         if brains.on_this_mac(self.cfg, self.driver) or not brains.on_this_mac(self.cfg, "local"):
             raise problem
         self.driver, self.problem, self.small = "local", str(problem), True
@@ -2408,7 +2417,7 @@ class Dive:
         if move.verb == "click":
             el = self.d.screen.find(move.id)
             return el is None or el.role not in FIELDS
-        return move.verb in (*AT_ONCE, "wait") or move.verb == "press" and move.text not in MOVES_FOCUS
+        return move.verb in (*AT_ONCE, "wait") or move.verb == "press" and not moves_focus(move.text)
 
     def _in_circles(self, move, el):
         """Why this move is pointless, or an empty string. Small models repeat themselves."""
@@ -2542,7 +2551,7 @@ class Dive:
         self.history.append(self._told(move, el) + ": " + note)
         self.pressed = el.label if el and move.verb == "click" else ""
         in_field = move.verb == "click" and el and el.role in FIELDS
-        self.unseen = bool(in_field or move.verb == "press" and move.text in MOVES_FOCUS)
+        self.unseen = bool(in_field or move.verb == "press" and moves_focus(move.text))
         # The route keeps button names, never the text that was typed.
         self.route.append(f"{move.verb} " + (quote(el.label) if el else move.text))
         self.d.done = [*self.d.done, name_step(self.route[-1])]

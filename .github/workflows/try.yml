@@ -20,7 +20,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install --quiet comtypes pillow
-      - run: python try/probe.py
+      - run: python try/probe2.py
         shell: bash
       - name: Keep the pictures
         if: always()

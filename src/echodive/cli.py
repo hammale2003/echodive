@@ -6,16 +6,25 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import __version__, brains
+from . import __version__, brains, system
 from .config import HOME, ConfigError, load, remember
+
+ON_WINDOWS = sys.platform == "win32"
 
 
 def need_mac():
+    if ON_WINDOWS:
+        sys.exit("This does not work on Windows yet. Type your orders into the window of: echodive app")
     if sys.platform != "darwin":
-        sys.exit("This needs macOS. Try: echodive demo")
+        sys.exit("This needs macOS or Windows. Try: echodive demo")
 
 
 def app(args):
+    if ON_WINDOWS:
+        from .win.app import main
+
+        print("Echodive is the small bar at the bottom of your screen. Keep this window open. Results appear here too.")
+        return main()
     need_mac()
     from .ui.app import main
 
@@ -24,8 +33,11 @@ def app(args):
 
 
 def check(args):
-    need_mac()
-    from .check import main
+    if ON_WINDOWS:
+        from .win.check import main
+    else:
+        need_mac()
+        from .check import main
 
     sys.exit(main())
 
@@ -82,6 +94,7 @@ def listen(args):
 
 
 def demo(args):
+    system.HERE = system.MAC  # it shows a pretend Mac, also on a PC
     from .sim import demo
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -89,6 +102,7 @@ def demo(args):
 
 
 def bench(args):
+    system.HERE = system.MAC  # its small screens are those of a Mac
     from .bench import run, tasks
 
     cfg = load()
@@ -107,13 +121,13 @@ def models(args):
     from .brains import engine
     from .brains.openai import scan
 
-    cfg = load()
+    cfg, here = load(), f"on this {system.HERE.computer}"
     print("Brains (the arrow is the one in use)")
     for name, brain in cfg["brains"].items():
-        place = "stays on this Mac" if brains.on_this_mac(cfg, name) else brains.missing(cfg, name) or "set up"
+        place = f"stays {here}" if brains.on_this_mac(cfg, name) else brains.missing(cfg, name) or "set up"
         arrow = "->" if name == cfg["brain"] else "  "
         print(f" {arrow} {name:<11} {brain.get('model') or 'its own default':<34} {place}")
-    print("\nModel files on this Mac that Echodive can start by itself")
+    print(f"\nModel files {here} that Echodive can start by itself")
     found, local = engine.files(), cfg["brains"]["local"]
     chosen, eyes = engine.choose(found, local.get("file", "auto")), local.get("eyes", "auto")
     eyes = chosen if chosen and chosen.eyes else engine.choose(engine.with_eyes(), eyes) if eyes else None
@@ -122,7 +136,7 @@ def models(args):
     if not found:
         print("    none")
     elif not engine.program():
-        print("    The program to run them is missing: brew install llama.cpp")
+        print(f"    The program to run them is missing: {system.HERE.llama}")
     for s in scan(brains.base.key_for("local", {})):
         state = "needs a key: echodive key local" if s.locked else ", ".join(s.models) or "no model loaded"
         print(f"\nAlready running: {s.url}  (port of {s.name})\n    {state}")
@@ -137,7 +151,7 @@ def use(args):
         sys.exit(f"There is no brain called {args.brain!r}. You have: {', '.join(cfg['brains'])}")
     if args.model and args.brain == "local":
         if args.model != "auto" and engine.choose(engine.files(), args.model) is None:
-            sys.exit(f"There is no model file {args.model!r} on this Mac. See: echodive models")
+            sys.exit(f"There is no model file {args.model!r} on this {system.HERE.computer}. See: echodive models")
         remember("file", args.model, "local")
     elif args.model:
         remember("model", args.model, args.brain)
@@ -151,11 +165,12 @@ def use(args):
 
 
 def key(args):
-    need_mac()
+    if not ON_WINDOWS:
+        need_mac()
     cfg = load()
     if args.brain not in cfg["brains"]:
         sys.exit(f"There is no [brains.{args.brain}] in {HOME / 'config.toml'}")
-    print("Paste the key when macOS asks. It is saved in your Keychain.")
+    print(f"Paste the key when {system.HERE.name} asks. It is saved in {system.HERE.keychain}.")
     sys.exit(brains.base.save_key(args.brain))
 
 
@@ -187,7 +202,9 @@ def send(args):
 
 
 def parser():
-    p = argparse.ArgumentParser(prog="echodive", description="A local desktop agent for macOS, with any brain.")
+    p = argparse.ArgumentParser(
+        prog="echodive", description=f"A local desktop agent for {system.HERE.name}, with any brain."
+    )
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="name", metavar="command", required=True)
 
@@ -197,15 +214,15 @@ def parser():
             c.add_argument(flags, **options)
         c.set_defaults(run=run)
 
-    add("app", app, "start the menu bar app")
-    add("check", check, "test every part on this Mac")
+    add("app", app, f"start the {'small bar at the bottom' if ON_WINDOWS else 'menu bar app'}")
+    add("check", check, f"test every part on this {system.HERE.computer}")
     add("listen", listen, "try your voice: shows what it hears, touches nothing")
     add("demo", demo, "a pretend dive: no model, no permission")
     add("bench", bench, "score a model as a driver", ("--brain", {"help": "a name from config.toml"}),
         ("--tasks", {"action": "store_true", "help": "whole tasks too, also for a cloud brain"}))  # fmt: skip
     add("models", models, "list the models and tools found on this computer")
     add("use", use, "choose the brain, and its model", ("brain", {}), ("model", {"nargs": "?"}))
-    add("key", key, "save a key in the Keychain", ("brain", {}))
+    add("key", key, f"save a key in {system.HERE.keychain}", ("brain", {}))
     add("do", send, "send a goal, or a note to the running dive", ("goal", {"nargs": "+"}))
     add("look", send, "print the map of the front window")
     add("stop", send, "stop the current dive")
@@ -216,6 +233,9 @@ def parser():
 
 
 def main(argv=None):
+    if ON_WINDOWS:  # when it is written into a file, Windows only takes the letters of one language
+        for out in filter(None, (sys.stdout, sys.stderr)):
+            out.reconfigure(encoding="utf-8", errors="replace")
     args = parser().parse_args(argv)
     try:
         args.run(args)

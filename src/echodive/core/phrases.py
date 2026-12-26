@@ -13,8 +13,8 @@ import mimetypes
 import re
 from urllib.parse import parse_qsl, quote_plus, urlparse
 
+from .. import system
 from .book import BOOK, flat, simple
-from .gate import ALWAYS_OPEN
 from .language import AT_ONCE, Move
 from .screen import FIELDS
 from .spoken import bare, bare_kinds, closest, joined
@@ -179,7 +179,7 @@ class Phrases:
             return _known(self.where(name, close)) if verb == "open" else None
         name = name.strip(" .,;:!?")
         app = self.hands.app_name(name, exact=True)  # "exit the chat" is no app: the model reads that
-        return Move("quit", text=app) if app and app != ALWAYS_OPEN else None
+        return Move("quit", text=app) if app and app != system.HERE.always_open else None
 
     def _names_a_place(self, words):
         return any(self.where(name) for name in _together(words.split()[1:]))

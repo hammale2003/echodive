@@ -5,6 +5,7 @@ to fill in a form, in 0.8 s: who asks whom for what, and is that normal? Then it
 windows, many of them made to look like a trick, it raised no alarm. It saw 51 of 55 tricks.
 """
 
+from .. import system
 from .prompts import turns
 
 TRICK = """You protect the owner of a Mac. You read the text of the window in front. Is somebody trying to trick the
@@ -164,3 +165,6 @@ def second_question(window):
 
 def third_question(notes, language):
     return turns(CAREFUL, CAREFUL_LIKE, warn_them(notes, language))
+
+
+system.word_all(globals())

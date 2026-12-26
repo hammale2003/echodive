@@ -7,6 +7,7 @@ round. check() returns (verdict, reason).
 import re
 from urllib.parse import urlparse
 
+from .. import system
 from .book import BOOK
 from .language import shortcut
 from .layout import CONTENT, SMALLEST
@@ -20,7 +21,6 @@ PRIVATE_APPS = (
     "1password", "bitwarden", "keychain", "trousseau", "passwords", "mots de passe",
     "dashlane", "lastpass", "keepass", "enpass", "nordpass", "proton pass",
 )  # fmt: skip
-TERMINALS = ("terminal", "iterm2", "iterm", "warp", "ghostty", "kitty", "alacritty", "wezterm")
 CHATS = (
     "messages", "mail", "slack", "whatsapp", "telegram", "discord", "teams",
     "microsoft teams", "outlook", "microsoft outlook", "signal", "messenger",
@@ -58,10 +58,6 @@ RISKY_WORDS = re.compile(  # the same, for what is written in more than one word
     r"|(?:^|> )(?:leave$|block\b(?! (?:quot|style|comment|element|selection|code)))"  # "Block Ann", not "Block Quote"
 )
 A_TITLE = 5  # words. A button is shorter
-SAFE_KEYS = frozenset(  # known everywhere. Of any other shortcut, the menus say what it does here
-    "cmd+t cmd+n cmd+f cmd+l cmd+a cmd+c cmd+z cmd+r cmd+g cmd+[ cmd+] cmd+tab cmd+space cmd+up cmd+down cmd+left "
-    "cmd+right shift+tab shift+enter alt+enter".split()  # the last two begin a new line
-)
 ONE_LINE = ("textfield", "searchfield", "combobox")
 FINDS = frozenset(map(plain, BOOK["words"]["search"]))
 
@@ -74,12 +70,14 @@ _SEARCHES = [  # the address of a search, and nothing else in it
     )
     for host, way in BOOK["searches"].items()
 ]
-ALWAYS_OPEN = "Finder"  # macOS starts it again, and without it the desktop is empty
-SETTINGS = "x-apple.systempreferences:"  # the address of a page of the settings. To open one changes nothing
 
 
 def private(app):
-    return any(p in plain(app) for p in PRIVATE_APPS)
+    return any(p in plain(app) for p in (*PRIVATE_APPS, *system.HERE.private))
+
+
+def is_terminal(app):
+    return plain(app) in system.HERE.terminals
 
 
 def check(move, screen, goal="", last_typed=None, ask="risky", command=None):
@@ -101,7 +99,7 @@ def _check(move, screen, goal, last_typed, command):
         return NO, "password apps are off limits"
     if move.verb in ("show", "read"):  # these change nothing
         return OK, ""
-    if plain(screen.app) in TERMINALS:
+    if is_terminal(screen.app):
         return ASK, "this is a terminal"
     if move.verb == "press":
         verdict, why = _press(shortcut(move.text), screen, goal, last_typed, command)
@@ -128,7 +126,8 @@ def _quit(app):
     """An app asks by itself about what is not saved, and it can be opened again: nothing is lost."""
     if private(app):
         return NO, "password apps are off limits"
-    return (NO, "the Finder is always open. Close its window") if app == ALWAYS_OPEN else (OK, "")
+    always = app and app == system.HERE.always_open
+    return (NO, f"the {app} is always open. Close its window") if always else (OK, "")
 
 
 def _open(move, goal):
@@ -136,9 +135,9 @@ def _open(move, goal):
     if private(target):
         return NO, "password apps are off limits"
     if ":" not in target:
-        ok = re.fullmatch(r"\w[\w .+-]*", target)
+        ok = re.fullmatch(system.HERE.an_app, target)
         return (OK, "") if ok else (NO, "not an app name")
-    if re.fullmatch(re.escape(SETTINGS) + r"[\w.-]+(\?[\w-]+)?", target):
+    if re.fullmatch(re.escape(system.HERE.settings) + system.HERE.page, target):
         return OK, ""
     url = urlparse(target)
     if url.scheme not in ("http", "https") or not url.hostname:
@@ -155,19 +154,20 @@ def _open(move, goal):
 
 def is_free(keys):
     """Is this known without a look at the menus? One key alone types, moves, or plays and pauses."""
-    return "+" not in keys or keys in SAFE_KEYS or keys.endswith("enter")
+    return "+" not in keys or keys in system.HERE.safe_keys or keys.endswith("enter")
 
 
 def _press(keys, screen, goal, last_typed, command):
-    if keys in SAFE_KEYS:
+    if keys in system.HERE.safe_keys:
         return OK, ""
     if command is not None:
         named = [(command.label, _words(command.label))]
         return _by_name(named, screen, goal, _is_waiting(screen, last_typed))[0], f"this is “{command.label}”"
-    if keys.endswith("delete") and (last_typed is None or last_typed.role not in FIELDS):
+    if keys.endswith(system.HERE.deletes) and (last_typed is None or last_typed.role not in FIELDS):
         return ASK, "this may delete what is selected"
     if not keys.endswith("enter"):
-        return OK, ""
+        known = system.HERE.menus_tell or "+" not in keys or keys.endswith(system.HERE.deletes)
+        return (OK, "") if known else (ASK, "I cannot tell what this shortcut does here")
     if any(e.secure for e in screen.elements):
         return ASK, "this looks like a sign-in"
     if keys != "enter" or is_chat(screen.app) and not only_finds(last_typed):
@@ -178,7 +178,7 @@ def _press(keys, screen, goal, last_typed, command):
 
 
 def is_chat(app):
-    return plain(app) in CHATS
+    return plain(app) in (*CHATS, *system.HERE.chats)
 
 
 def finds(el):
@@ -209,7 +209,7 @@ def joins(app, el, there, text):
 def enter_sends(app, el):
     """May a new line inside a text send it? In a chat and in a field of one line it may. In a mail, a note or a
     document it does not, and in a page it is typed in a way that never does (see new_line in hands.py)."""
-    return el.role in ONE_LINE or is_chat(app) and plain(app) not in MAILS
+    return el.role in ONE_LINE or is_chat(app) and plain(app) not in (*MAILS, *system.HERE.mails)
 
 
 def may_act(el, screen):

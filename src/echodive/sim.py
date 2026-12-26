@@ -3,9 +3,10 @@
 import re
 from urllib.parse import unquote_plus
 
+from . import system
 from .brains.openai import Answer
 from .core import prompts, tricks
-from .core.gate import SETTINGS, joins
+from .core.gate import joins
 from .core.prompts import AFTER, FOR_THE_MAC, JUDGE, LATER, MEANS, PLAN
 from .core.screen import FIELDS, Element, Screen
 from .core.spoken import closest, like_an_order, yes_or_no
@@ -345,7 +346,7 @@ class PretendDesk(PretendMac):
             self.app = self.app if self.app in BROWSERS else "Safari"
             self.page, self.typed, self.found = target, "", unquote_plus(target.partition("=")[2])
             return
-        if target.startswith(SETTINGS):
+        if target.startswith(system.MAC.settings):
             pages = ("Wi-Fi", "Bluetooth", "Appearance", "Sound")
             self.app, self.page = "System Settings", next((p for p in pages if p.lower() in target.lower()), "")
             return

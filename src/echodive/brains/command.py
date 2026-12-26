@@ -1,7 +1,7 @@
 """Claude Code, Codex or your own agent, used as a pure thinker.
 
 They run in an empty folder. Claude Code gets no tools and Codex a read-only sandbox,
-so the only way they can touch your Mac is by answering with moves, which go
+so the only way they can touch your computer is by answering with moves, which go
 through the gate. Your own command has whatever rights you give it.
 """
 
@@ -14,14 +14,17 @@ import shutil
 import subprocess
 import tempfile
 import threading
+from pathlib import Path
 
-from .base import BrainError
+from .base import BrainError, unseen
 
 TIMEOUT = 120  # seconds
 PATH = os.pathsep.join([
     os.environ.get("PATH", ""), "/opt/homebrew/bin", "/usr/local/bin",
     os.path.expanduser("~/.local/bin"), os.path.expanduser("~/.bun/bin"),
+    *([os.path.join(os.environ["APPDATA"], "npm")] if "APPDATA" in os.environ else []),
 ])  # fmt: skip
+STARTS = re.compile(r'"%(?:~dp0|dp0%)\\?([^"]+)"\s+%\*')  # the last line of a .cmd file that npm made
 
 
 LOGIN = {"claude": "claude auth login", "codex": "codex login"}
@@ -41,6 +44,27 @@ def explain(name, kind, output):
 
 def find(tool):
     return shutil.which(tool, path=PATH)
+
+
+def full(command):
+    """The same command with the whole path of its program. On a PC, npm makes a small .cmd file for each tool. Windows
+    cuts an argument at its first new line when it runs such a file, so what the file starts is started instead."""
+    exe = find(command[0])
+    if not exe:
+        raise BrainError(f"{command[0]} is not installed.")
+    file = Path(exe)
+    starts = STARTS.search(file.read_text("utf-8", "replace")) if file.suffix.lower() == ".cmd" else None
+    script = file.parent / starts[1] if starts else None
+    if script is None or not script.exists():
+        return [exe, *command[1:]]
+    node = file.with_name("node.exe")
+    runs = [] if script.suffix.lower() == ".exe" else [str(node) if node.exists() else find("node") or "node"]
+    return [*runs, str(script), *command[1:]]
+
+
+def _folder():
+    """An empty one, so there is nothing to read. A PC keeps it while a program is still in it."""
+    return tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 
 
 def _environment():
@@ -83,15 +107,13 @@ class Ready:
         return self._start(command)
 
     def _start(self, command):
-        exe = find(command[0])
-        if not exe:
-            raise BrainError(f"{command[0]} is not installed.")
+        command = full(command)
         with self.lock:  # or two that start at once make two folders, and the first one is gone at once
-            self.folder = self.folder or tempfile.TemporaryDirectory()  # an empty one, so it has nothing to read
+            self.folder = self.folder or _folder()
         pipe = subprocess.PIPE
         return subprocess.Popen(
-            [exe, *command[1:]], stdin=pipe, stdout=pipe, stderr=subprocess.STDOUT, text=True,
-            cwd=self.folder.name, env=_environment(),
+            command, stdin=pipe, stdout=pipe, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
+            cwd=self.folder.name, env=_environment(), **unseen(),
         )  # fmt: skip
 
     def _forget(self):
@@ -152,20 +174,18 @@ class CommandBrain:
         if self.kind == "claude":
             yield from self._claude(system, prompt, picture)
             return
-        with tempfile.TemporaryDirectory() as tmp:
+        with _folder() as tmp:
             out, seen = os.path.join(tmp, "answer.txt"), os.path.join(tmp, "window.jpg") if picture else ""
             if picture:
                 with open(seen, "wb") as f:
                     f.write(picture.data)
-            command = self.build(system, out, seen)
-            exe = find(command[0])
-            if not exe:
-                raise BrainError(f"{command[0]} is not installed.")
+            command = full(self.build(system, out, seen))
             text = f"{system}\n\n{prompt}"
             pipe = subprocess.PIPE
             with subprocess.Popen(
-                [exe, *command[1:]], stdin=pipe, stdout=pipe, stderr=pipe, text=True, cwd=tmp, env=_environment()
-            ) as self.program:
+                command, stdin=pipe, stdout=pipe, stderr=pipe, encoding="utf-8", errors="replace", cwd=tmp,
+                env=_environment(), **unseen(),
+            ) as self.program:  # fmt: skip
                 try:
                     said, problems = self.program.communicate(text, TIMEOUT)
                 except subprocess.TimeoutExpired as e:
@@ -174,7 +194,7 @@ class CommandBrain:
             if self.program.returncode:
                 raise BrainError(explain(self.name, self.kind, problems.strip() or said))
             if self.kind == "codex" and os.path.exists(out):
-                with open(out) as f:
+                with open(out, encoding="utf-8") as f:
                     yield f.read()
             else:
                 yield said

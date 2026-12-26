@@ -33,6 +33,7 @@ class Element:
     limits: tuple | None = None  # of a slider: its smallest and its largest value
     told: str = ""  # how a slider says its own value: "0 minutes 42 seconds of 10 minutes 34 seconds"
     cursor: bool = False  # what you type goes here
+    keys: str = ""  # the shortcuts that press it, when the window says so itself, as it can on a PC
     also: str = ""  # of a place without a number: what else is written there, or what macOS calls it
     under: object = None  # of such a place: the macOS object that was there
     risky: bool = False  # of such a place: a click there may send, pay, publish or delete something
