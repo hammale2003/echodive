@@ -353,9 +353,7 @@ def text(node, most=LONGEST):
     """All that is written in it now."""
     if node.secret:
         return ""
-    # Windows only looks again at an old field when its text is longer or shorter than before. "At 8" stays for it when
-    # you make "at 9" of it.
-    if node.window and node.toolkit in OLD and (said := api.written_in(node.window, most)) is not None:
+    if (field := _old_field(node)) and (said := api.written_in(field, most)) is not None:
         return flat(said)
     whole = _document(node) if "Text" in node.can and node.live is not None else None
     said = _said(whole, most) if whole else None
@@ -364,12 +362,45 @@ def text(node, most=LONGEST):
     return with_its_lines(node, flat(node.value) if said is None else said)[:most]
 
 
+def _old_field(node):
+    """A field that is a window of its own, or 0. Windows only looks at it again when its text is longer or shorter than
+    before: when you make "at 9" of "at 8", it goes on saying "at 8". So such a field is asked itself."""
+    return node.window if node.window and node.toolkit in OLD and api.is_field(node.window) else 0
+
+
+def _counted(raw, at):
+    """Where our letter number `at` stands for such a field. The end of a line is two letters there, and so is a
+    smiley."""
+    place = 0
+    for _ in range(at):
+        place += 2 if raw.startswith("\r\n", place) else 1
+    return len(raw[:place].encode("utf-16-le")) // 2
+
+
+def _marked_itself(field):
+    raw, marks = api.written_in(field, LONGEST), api.marked_in(field)
+    if raw is None or marks is None:
+        return None
+    first, last = marks
+    return flat(raw.encode("utf-16-le")[2 * first : 2 * last].decode("utf-16-le", "replace"))
+
+
+def _mark_itself(field, words, before):
+    first, last = 0, -1  # all of it
+    if words is not None:
+        if (raw := api.written_in(field, LONGEST)) is None:
+            return None
+        first, last = _counted(raw, len(before)), _counted(raw, len(before + words))
+    api.mark_in(field, first, last)
+    return _marked_itself(field)
+
+
 def with_its_lines(node, said):
     """Firefox leaves out where a line ends when each line is a thing of its own, as in a mail."""
-    if node.toolkit != "Gecko" or not said or "\n" in said:
+    if node.toolkit != "Gecko" or not said:
         return said
     lines = _lines(node if node.parts else _whole(node) or node)
-    return lines if lines.replace("\n", "") == said else said
+    return lines if lines.replace("\n", "") == said.replace("\n", "") else said
 
 
 @_quiet
@@ -420,6 +451,8 @@ def is_default(node):
 @_quiet
 def marked(node):
     """The words that are marked in it."""
+    if field := _old_field(node):
+        return _marked_itself(field)
     way = _way(node, "Text")
     chosen = way.GetSelection() if way else None
     return _said(chosen.GetElement(0)) if chosen and chosen.Length else ""
@@ -428,6 +461,8 @@ def marked(node):
 @_quiet
 def mark(node, words=None, before=""):
     """Mark these words, which stand behind `before`, or all of it. Returns what is marked then."""
+    if field := _old_field(node):
+        return _mark_itself(field, words, before)
     names, whole = _com().names, _document(node)
     if whole is None:
         return None
@@ -449,6 +484,8 @@ def mark(node, words=None, before=""):
 @_quiet
 def mark_between(node, start, length):
     """The same, counted in letters. Every app counts in its own way, so look at what is marked then."""
+    if _old_field(node):
+        return None  # it was asked by letters already
     names, part = _com().names, _document(node)
     if part is None:
         return None

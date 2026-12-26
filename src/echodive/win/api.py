@@ -139,7 +139,8 @@ ON_TOP, ASIDE = 0x8, 0x80 | 0x8000000 | 0x20  # styles: above all others, and a 
 CLOAKED, AS_SEEN, CORNERS = 14, 9, 33  # hidden although it says that it is there, its edges without the shadow, ...
 SMALLEST, AN_ICON = 10, 60  # pixels of a menu, and of a window that you can work in
 CLOSE, RESTORE = 0x10, 9
-TEXT, LENGTH, ANSWERS = 0xD, 0xE, 500  # what a field is asked for, and how many milliseconds it has for that
+TEXT, LENGTH, MARKED, MARK, COMES_INTO_VIEW = 0xD, 0xE, 0xB0, 0xB1, 0xB7  # what a field is asked
+ANSWERS = 500  # milliseconds that it has for an answer
 IN_FRONT = 0.8  # seconds that a window may need to come to the front
 KEY, MOUSE = 1, 0  # kinds of input
 FAR, UP, A_LETTER = 0x1, 0x2, 0x4  # of a key: with the arrows and not with the numbers, let go, and no key but a letter
@@ -310,12 +311,30 @@ def _asks(field, what, size=0, answer=None):
     return got.value if user32.SendMessageTimeoutW(field, what, size, answer, 0x2, ANSWERS, byref(got)) else None
 
 
+def is_field(window):
+    """Is it such a field? Any other window would say its title, and a rich one counts its letters in another way."""
+    kind = kind_of(window).lower()
+    return "edit" in kind and "rich" not in kind
+
+
 def written_in(field, most):
-    """What is written in it, or None when it does not say. Any other window would say its title."""
-    if "edit" not in kind_of(field).lower() or (length := _asks(field, LENGTH)) is None:
+    """What is written in it, or None when it does not say."""
+    if (length := _asks(field, LENGTH)) is None:
         return None
     letters = ctypes.create_unicode_buffer(min(length, most) + 1)
     return letters.value if _asks(field, TEXT, len(letters), letters) is not None else None
+
+
+def marked_in(field):
+    """(first, last) of what is marked in it, as it counts itself, or None. The cursor alone marks nothing."""
+    first, last = w.DWORD(), w.DWORD()
+    said = _asks(field, MARKED, ctypes.addressof(first), byref(last))
+    return (first.value, last.value) if said is not None else None
+
+
+def mark_in(field, first, last):
+    _asks(field, MARK, first, ctypes.c_void_p(last))
+    _asks(field, COMES_INTO_VIEW)
 
 
 def to_front(window):

@@ -233,21 +233,31 @@ def test_firefox_leaves_out_where_a_line_ends():
 
 
 def test_an_old_field_is_asked_itself(monkeypatch):
-    """What Windows says of it stays the old text when the new one is as long."""
-    monkeypatch.setattr(api, "kind_of", lambda field: {5: "Edit", 6: "_WwG"}[field])
+    """What Windows says of it stays the old text when the new one is as long. The field knows, and marks by itself."""
+    inside, marks = "at 9 😀\r\nin Rome\r\n\r\nAnn", [0, 0]
+    monkeypatch.setattr(api, "kind_of", {5: "Edit", 6: "_WwG", 7: "RichEdit20W"}.get)
 
     def asks(field, what, size=0, answer=None):
-        if answer is not None:
-            answer.value = "at 9\r\n"
-        return 6
+        if what == api.TEXT:
+            answer.value = inside
+        elif what == api.MARK:
+            marks[:] = size, len(inside) + 1 if answer.value == 2**64 - 1 else answer.value or 0
+        return len(inside)
 
     monkeypatch.setattr(api, "_asks", asks)
+    monkeypatch.setattr(api, "marked_in", lambda field: tuple(marks))
     monkeypatch.setattr(uia, "_document", lambda node: node.name)
     monkeypatch.setattr(uia, "_said", lambda whole, most: "at 8")
     field = n("Edit", "Time", window=5, toolkit="Win32", can="Value Text", live=object())
-    assert uia.text(field) == uia.written(field) == "at 9\n"
-    field.window = 6  # this window would say its title
-    assert uia.text(field) == "at 8"
+    now = uia.flat(inside)
+    assert uia.text(field) == uia.written(field) == now
+    for words in ("at 9", "😀", "Rome", "Ann", "in Rome\n\nAnn"):
+        assert uia.mark(field, words, now[: now.index(words)]) == uia.marked(field) == words
+    assert uia.mark(field) == now and marks[0] == 0
+    assert uia.mark_between(field, 0, 4) is None
+    for other in (6, 7):  # one that would say its title, and one that counts in another way
+        field.window = other
+        assert uia.text(field) == "at 8"
 
 
 class Broken(Exception):
