@@ -9,6 +9,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-14%2B-11173a?logo=apple&logoColor=white" alt="macOS 14 or later">
+  <a href="docs/windows.md"><img src="https://img.shields.io/badge/Windows-first%20version-11173a" alt="Windows: first version"></a>
   <img src="https://img.shields.io/badge/Python-3.11%2B-2a4fe0?logo=python&logoColor=white" alt="Python 3.11 or later">
   <img src="https://img.shields.io/badge/works-offline-0b8f62" alt="Works offline">
   <img src="https://img.shields.io/badge/brain-any%20model-3a35e8" alt="Any model">
@@ -106,6 +107,11 @@ This is a pretend dive in the Terminal. It touches nothing. To see the cursor on
 `.venv/bin/python -m echodive.ui.overlay`.
 
 </details>
+
+### On Windows
+
+There is a first version for Windows. You write your orders in a small bar, and it does them in the window in front.
+There is no voice yet. [How to start it, what works, and what was tested](docs/windows.md). Testers are very welcome.
 
 ## What you can say
 

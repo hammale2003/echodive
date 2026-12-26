@@ -6,13 +6,16 @@ import sys
 from types import SimpleNamespace
 
 import pytest
-from fake_macos import World, install, node, shown
 
-import echodive.mac
-from echodive.config import defaults
-from echodive.core.screen import Element
-from echodive.mac.chords import ALT, CMD, CTRL, Chords
-from echodive.mac.keyboard import MODS, Keyboard
+pytest.importorskip("objc")
+
+from fake_macos import World, install, node, shown  # noqa: E402
+
+import echodive.mac  # noqa: E402
+from echodive.config import defaults  # noqa: E402
+from echodive.core.screen import Element  # noqa: E402
+from echodive.mac.chords import ALT, CMD, CTRL, Chords  # noqa: E402
+from echodive.mac.keyboard import MODS, Keyboard  # noqa: E402
 
 FRENCH = {0: "q", 12: "a", 17: "t", 13: "z", 41: "m"}
 

@@ -9,6 +9,7 @@ import threading
 import time
 
 import pytest
+from programs import empty_file, program
 
 from echodive.brains import BrainError, engine, openai
 from echodive.brains.base import NoRoom
@@ -16,7 +17,8 @@ from echodive.brains.base import NoRoom
 SERVER = """\
 #!{python}
 import json, os, sys
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler
+from socketserver import TCPServer  # an HTTPServer first asks the network for its own name, and that can take a minute
 port, name = (int(sys.argv[sys.argv.index("--port") + 1]), sys.argv[sys.argv.index("--alias") + 1])
 if "broken" in name:
     sys.exit("cannot read this file")
@@ -28,29 +30,27 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         about = {{"default_generation_settings": {{}}, "modalities": {{"vision": "--mmproj" in sys.argv}}}}
         self.wfile.write(json.dumps({{"data": [{{"id": name}}], **about, "started": sys.argv[1:]}}).encode())
-HTTPServer(("127.0.0.1", port), H).serve_forever()
+TCPServer.allow_reuse_address = True
+TCPServer(("127.0.0.1", port), H).serve_forever()
 """
 
 
 def model(folder, name, size=engine.SMALLEST):
     path = folder / f"{name}.gguf"
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "wb") as f:
-        f.truncate(size)  # takes no real space
+    empty_file(path, size)
     return path
 
 
 @pytest.fixture
 def mac(tmp_path, monkeypatch):
     """A Mac with one Qwen, a program to run it, and no server open."""
-    program = tmp_path / "llama-server"
-    program.write_text(textwrap.dedent(SERVER).format(python=sys.executable))
-    program.chmod(0o755)
+    server = program(tmp_path / "llama-server", textwrap.dedent(SERVER).format(python=sys.executable))
     folder = tmp_path / "models"
     model(folder, "Qwen-small")
     real = engine.files
     monkeypatch.setattr(engine, "files", lambda: real([folder], room=10**10))
-    monkeypatch.setattr(engine, "program", lambda: str(program))
+    monkeypatch.setattr(engine, "program", lambda: str(server))
     monkeypatch.setattr(engine, "can_give", lambda: 100)
     monkeypatch.setattr(engine, "is_short", lambda: False)
     e = engine.Engine(tmp_path / "home")
@@ -172,6 +172,7 @@ def test_a_short_moment_is_nothing(mac, monkeypatch):
 
 @pytest.mark.parametrize("percent, state, short", [(30, 2, False), (11, 1, False), (9, 1, True), (30, 4, True)])
 def test_when_memory_is_short(monkeypatch, percent, state, short):
+    monkeypatch.setattr(engine, "_from_windows", lambda: (0, 0))
     numbers = {"kern.memorystatus_level": percent, "kern.memorystatus_vm_pressure_level": state}
     monkeypatch.setattr(engine, "_from_macos", numbers.get)
     assert engine.is_short() == short
@@ -211,7 +212,7 @@ def test_a_model_starts_by_itself_and_stops(mac):
     brain = openai.OpenAIBrain("local", {})
     brain.resolve()
     assert brain.model == "Qwen-small" and brain.grammar and mac.running()
-    assert oct(mac.note.stat().st_mode)[-3:] == "600"
+    assert sys.platform == "win32" or oct(mac.note.stat().st_mode)[-3:] == "600"  # there, your folder is yours alone
     process = mac.process
     again = openai.OpenAIBrain("local", {})
     again.resolve()

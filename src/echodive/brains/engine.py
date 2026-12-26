@@ -19,6 +19,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -27,13 +28,18 @@ from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
 
+from .. import system
 from ..config import HOME
-from .base import BrainError, NoRoom
+from .base import BrainError, NoRoom, unseen
 
-PROGRAMS = ("~/.unsloth/llama.cpp/llama-server", "/opt/homebrew/bin/llama-server", "/usr/local/bin/llama-server")
+PROGRAMS = (
+    "~/.unsloth/llama.cpp/llama-server", "/opt/homebrew/bin/llama-server", "/usr/local/bin/llama-server",
+    "~/.unsloth/llama.cpp/llama-server.exe", "~/AppData/Local/Microsoft/WinGet/Links/llama-server.exe",
+)  # fmt: skip
 FOLDERS = (
     "~/.echodive/models", "~/models", "~/.cache/huggingface/hub", "~/.lmstudio/models",
     "~/.cache/lm-studio/models", "~/.unsloth/studio/exports", "~/.unsloth/studio/outputs", "~/Library/Caches/llama.cpp",
+    "~/AppData/Local/llama.cpp",
 )  # fmt: skip
 SEES = "mmproj"  # what everybody calls the file with which a model looks at pictures
 NOT_CHAT = ("embed", "bge", "rerank", SEES, "vocab", "whisper", "tts")
@@ -95,12 +101,24 @@ def _family(path):
 
 
 def memory():
-    return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    return _from_windows()[0] or os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+
+
+def _from_windows():
+    """(the memory of this PC, what is free of it), or zeros on another computer."""
+    if sys.platform != "win32":
+        return 0, 0
+    from ..win import computer
+
+    return computer.memory()
 
 
 def can_give():
     """How much of the memory macOS can still give to a program, in percent. It counts what idle programs hold as well,
     because it can make that smaller. Memory that is really free is rare on a Mac, also when all is well."""
+    whole, free = _from_windows()
+    if whole:
+        return 100 * free // whole
     percent = _from_macos("kern.memorystatus_level")
     return 100 if percent is None else percent
 
@@ -112,7 +130,7 @@ def is_short():
 def _from_macos(name):
     """A number that macOS keeps about itself, or None when it does not have it."""
     number, size = ctypes.c_int64(0), ctypes.c_size_t(8)  # most only fill the first 4 bytes
-    ask = getattr(ctypes.CDLL(None), "sysctlbyname", None)
+    ask = None if sys.platform == "win32" else getattr(ctypes.CDLL(None), "sysctlbyname", None)
     failed = ask is None or ask(name.encode(), ctypes.byref(number), ctypes.byref(size), None, ctypes.c_size_t(0))
     return None if failed else number.value
 
@@ -200,11 +218,12 @@ class Engine:
             model, exe = choose(models, wanted), program()
             if model is None or self.looks and not model.eyes:
                 known = "You have: " + ", ".join(m.name for m in models) + "." if models else ""
-                what = "No model file was found on this Mac." if wanted == "auto" else f"There is no model {wanted!r}."
-                what = "No model on this Mac looks at pictures." if self.looks else what
+                here = f"on this {system.HERE.computer}"
+                what = f"No model file was found {here}." if wanted == "auto" else f"There is no model {wanted!r}."
+                what = f"No model {here} looks at pictures." if self.looks else what
                 raise BrainError(f"{what} {known}".strip())
             if exe is None:
-                raise BrainError(f"{model.name} is here, but the program to run it is not: brew install llama.cpp")
+                raise BrainError(f"{model.name} is here, but the program to run it is not: {system.HERE.llama}")
             if self.looks:
                 self._find_room(model)
             self._stop()
@@ -227,7 +246,7 @@ class Engine:
             raise BrainError(f"{model.name} did not start. The reason is in {log}")
         self.url, self.key, self.model = url, key, model.name
         note = {"url": url, "key": key, "model": model.name, "pid": self.process.pid, "owner": os.getpid()}
-        with open(os.open(self.note, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        with open(os.open(self.note, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
             json.dump(note, f)
         if self.looks:
             threading.Thread(target=self._make_room, args=(self.process,), daemon=True).start()
@@ -265,7 +284,12 @@ class Engine:
             self.process = subprocess.Popen(
                 command, stdin=subprocess.DEVNULL, stdout=out, stderr=out,
                 env={**os.environ, "LLAMA_API_KEY": key},  # not on the command line, where anyone can read it
+                **unseen(),
             )  # fmt: skip
+        if sys.platform == "win32":
+            from ..win import computer
+
+            computer.end_with_us(self.process)
         while not _answers(url, key):
             if self.process.poll() is not None or time.monotonic() > end:
                 self._stop()
@@ -276,7 +300,7 @@ class Engine:
     def _shared(self, wanted):
         """The model of another Echodive that is running, such as the menu bar app."""
         try:
-            known = json.loads(self.note.read_text())
+            known = json.loads(self.note.read_text(encoding="utf-8"))
             url, key, model = known["url"], known["key"], known["model"]
             owner, pid = int(known["owner"]), int(known["pid"])
         except (OSError, ValueError, KeyError, TypeError):
@@ -308,6 +332,10 @@ class Engine:
 
 
 def _alive(pid):
+    if sys.platform == "win32":  # there, os.kill() would end it
+        from ..win import computer
+
+        return computer.alive(pid)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

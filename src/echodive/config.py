@@ -7,6 +7,8 @@ import tomllib
 from importlib.resources import files
 from pathlib import Path
 
+from . import system
+
 HOME = Path(os.environ.get("ECHODIVE_HOME", Path.home() / ".echodive"))
 CHOICES = {"mode": ("practice", "act"), "ask": ("risky", "always"), "talk": ("never", "answers", "everything")}
 
@@ -15,8 +17,12 @@ class ConfigError(Exception):
     """The settings file has a mistake the owner can fix."""
 
 
+def _default():
+    return files(__package__).joinpath("default.toml").read_text(encoding="utf-8")
+
+
 def defaults():
-    return tomllib.loads(files(__package__).joinpath("default.toml").read_text())
+    return tomllib.loads(_default())
 
 
 def load(home=HOME):
@@ -24,9 +30,9 @@ def load(home=HOME):
     home.chmod(0o700)
     path = home / "config.toml"
     if not path.exists():
-        path.write_text(files(__package__).joinpath("default.toml").read_text())
+        path.write_text(system.worded(_default()), encoding="utf-8")
     try:
-        mine = tomllib.loads(path.read_text())
+        mine = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"{path} has a mistake: {e}") from e
     if mine.pop("speak", False):  # as older settings files have it
@@ -51,7 +57,7 @@ def load(home=HOME):
 def remember(key, value, brain=None, home=HOME):
     """Write one setting into config.toml, at the top or under [brains.NAME]. Your comments stay."""
     path = home / "config.toml"
-    rows = path.read_text().splitlines()
+    rows = path.read_text(encoding="utf-8").splitlines()
     tables = [i for i, row in enumerate(rows) if row.lstrip().startswith("[")]
     start = 0
     if brain:
@@ -75,5 +81,5 @@ def remember(key, value, brain=None, home=HOME):
     except (ValueError, KeyError) as e:  # an unusual file: never risk breaking it
         raise ConfigError(f"Please set {key} = {text} yourself in {path}") from e
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(new)
+    tmp.write_text(new, encoding="utf-8")
     tmp.replace(path)

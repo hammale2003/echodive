@@ -1,11 +1,10 @@
 """A thin wrapper over the macOS Accessibility API. Nothing here raises for a missing
 attribute: apps lie, change and disappear, so callers get None and carry on."""
 
-import unicodedata
-
 import ApplicationServices as AS
 
 from ..core.screen import CLOSE_WINDOW
+from ..core.text import clean
 
 ATTRS = [
     "AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXPlaceholderValue", "AXHelp",
@@ -148,13 +147,6 @@ def rect(a):
         return (p.x, p.y, s.width, s.height)
     except (KeyError, TypeError, ValueError, AttributeError):
         return None
-
-
-def clean(v, limit):
-    """One line, without the marks that nobody sees: WhatsApp starts its names with one."""
-    if not isinstance(v, str):
-        return ""
-    return " ".join("".join(c for c in v if c == "\u200d" or unicodedata.category(c) != "Cf").split())[:limit]
 
 
 # The round buttons of every window have no name of their own, only a help text about something else they can do.

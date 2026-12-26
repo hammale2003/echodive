@@ -1,6 +1,7 @@
 # Guide
 
-Everything that Echodive can do, in detail. The short version is in the [README](../README.md).
+Everything that Echodive can do on a Mac, in detail. The short version is in the [README](../README.md), and the first
+version for Windows has [a page of its own](windows.md).
 
 - [Talk to it](#talk-to-it)
 - [Let it see](#let-it-see)

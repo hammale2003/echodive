@@ -3,6 +3,7 @@
 import json
 from collections import Counter
 
+from .. import system
 from .layout import LETTERS
 
 MOST_INSIDE, MOST_IN_A_MENU = 20, 45  # commands that a model in the cloud gets of one list inside a menu, and of a menu
@@ -1521,7 +1522,7 @@ def means(question, said):
 
 def heard_so(said, done=""):
     """`done`: what the Mac did a moment ago, when the words may be about that."""
-    return (f"THE MAC DID: {done}. " if done else "") + f"HEARD: {said} =>"
+    return (f"THE {system.HERE.computer.upper()} DID: {done}. " if done else "") + f"HEARD: {said} =>"
 
 
 def said_so(said):
@@ -1604,3 +1605,6 @@ def turn(context, view, history, notes, advice, goal, same, reached=False, empty
         "The GOAL is reached. Answer done, and quote what changed:" if reached else "Next moves:",
     ]
     return "\n\n".join(p for p in parts if p)
+
+
+system.word_all(globals())

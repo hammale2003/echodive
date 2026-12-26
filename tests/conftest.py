@@ -1,4 +1,3 @@
-import contextlib
 import os
 import sys
 import tempfile
@@ -10,10 +9,14 @@ sys.path.insert(0, str(Path(__file__).parent))
 import fake_voice  # noqa: E402
 import pytest  # noqa: E402
 
+from echodive import system  # noqa: E402
+
+system.HERE = system.MAC  # the pretend Mac is a Mac on every computer
+
 from echodive.config import defaults  # noqa: E402
 from echodive.core.diver import Diver  # noqa: E402
 from echodive.core.logbook import Logbook  # noqa: E402
-from echodive.sim import PretendMac, ScriptedBrain  # noqa: E402
+from echodive.sim import PretendDesk, PretendMac, ScriptedBrain  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -33,11 +36,19 @@ def nobody_waits(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_name_is_looked_up(monkeypatch):
+    """A server of Python first asks the network for its own name, and on some computers that takes a minute."""
+    monkeypatch.setattr("socket.getfqdn", lambda name="": name)
+
+
+@pytest.fixture(autouse=True)
 def silent(monkeypatch):
     """No test makes a sound."""
-    with contextlib.suppress(ImportError):
+    try:
         from echodive.mac import speech
-
+    except ImportError:  # only a Mac has such a voice
+        monkeypatch.setattr(PretendDesk, "language", staticmethod(fake_voice.language_name))
+    else:
         monkeypatch.setattr(speech, "_classes", fake_voice.classes)
 
 

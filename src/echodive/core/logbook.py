@@ -16,13 +16,14 @@ import re
 import time
 from importlib.resources import files
 
+from .. import system
 from ..config import HOME
 from .gate import plain
 from .instinct import same_goal
 from .lesson import fill, match
 
 SKIP = set(["the", "and", "for", "with", "les", "des", "une", "dans", "pour", "avec", "sur", "mon", "mes"])
-ME = "# Facts about you, one per line. Lines starting with # are ignored.\n# My browser is Safari.\n"
+ME = system.worded("# Facts about you, one per line. Lines starting with # are ignored.\n# My browser is Safari.\n")
 
 
 def words(s):
@@ -40,12 +41,12 @@ class Logbook:
         self.kept = None, []  # when the habits were written, and what they are: they are asked for all the time
         (home / "apps").mkdir(parents=True, exist_ok=True)
         if not (home / "me.md").exists():
-            (home / "me.md").write_text(ME)
+            (home / "me.md").write_text(ME, encoding="utf-8")
 
     def about(self, app):
         """What you wrote about yourself and about this app."""
         parts = []
-        if me := notes((self.home / "me.md").read_text(), 1000):
+        if me := notes((self.home / "me.md").read_text(encoding="utf-8"), 1000):
             parts.append("ABOUT THE OWNER\n" + me)
         if tips := self.tips(app):
             parts.append(f"TIPS FOR {app}\n{tips}")
@@ -61,7 +62,7 @@ class Logbook:
         """The tips that ship with Echodive, then yours."""
         name = re.sub(r"[^\w -]", "_", app) + ".md"
         places = (files("echodive") / "tips" / name, self.home / "apps" / name)
-        return "\n".join(notes(p.read_text(), 1200) for p in places if p.is_file()).strip()
+        return "\n".join(notes(p.read_text(encoding="utf-8"), 1200) for p in places if p.is_file()).strip()
 
     def recall(self, goal):
         want, best, score = words(goal), None, 0.5
@@ -110,6 +111,7 @@ class Logbook:
 
     def keep_habits(self, rows):
         self._write("habits.jsonl", rows, 300)
+        self.kept = None, []  # on a PC, two changes in one moment have the same time
 
     def record(self, **dive):
         if self.journal:
@@ -121,7 +123,7 @@ class Logbook:
 
     def _read(self, name):
         path, out = self.home / name, []
-        for line in path.read_text().splitlines() if path.exists() else []:
+        for line in path.read_text(encoding="utf-8").splitlines() if path.exists() else []:
             try:
                 out.append(json.loads(line))
             except ValueError:
@@ -131,5 +133,5 @@ class Logbook:
     def _write(self, name, rows, limit):
         text = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows[-limit:])
         tmp = self.home / (name + ".tmp")
-        tmp.write_text(text)
+        tmp.write_text(text, encoding="utf-8")
         tmp.replace(self.home / name)

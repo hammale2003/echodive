@@ -33,6 +33,7 @@ class Element:
     limits: tuple | None = None  # of a slider: its smallest and its largest value
     told: str = ""  # how a slider says its own value: "0 minutes 42 seconds of 10 minutes 34 seconds"
     cursor: bool = False  # what you type goes here
+    keys: str = ""  # the shortcuts that press it, when the window says so itself, as it can on a PC
     also: str = ""  # of a place without a number: what else is written there, or what macOS calls it
     under: object = None  # of such a place: the macOS object that was there
     risky: bool = False  # of such a place: a click there may send, pay, publish or delete something
@@ -108,6 +109,7 @@ class Screen:
     places: list = field(default_factory=list, compare=False)  # points that a model chose in the picture
     browser: bool = field(default=False, compare=False)  # does this app show pages of the web? macOS knows that
     page: str = field(default="", compare=False)  # the address that a browser shows. Only code uses it
+    window: object = field(default=None, compare=False, repr=False)  # the live window, on a PC
     spots: dict = field(default_factory=dict, compare=False)  # where each of the texts stands
 
     @property

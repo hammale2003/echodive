@@ -1,6 +1,7 @@
 """The model on this Mac that looks at pictures: what it is asked, and what code makes of its short answers."""
 
 import re
+import time
 
 import pytest
 
@@ -273,6 +274,7 @@ def test_a_window_that_looks_the_same_is_not_read_again(album):
     d = album(SEEN)
 
     def looks():
+        time.sleep(0.02)  # the clock of a PC goes in steps of 16 milliseconds
         d.look_ahead()
         while d.looking.running:
             pass

@@ -1,9 +1,14 @@
 # Changelog
 
-## Not released yet
+## 0.16.0
 
+- New: a first version for Windows. You write your orders in a small bar at the bottom of the screen, and it does them in
+  the window in front. No voice yet. [What works, and what was tested](docs/windows.md).
+- Fixed: after it closed a window for you, the small model could go on, and press or write something in the window behind
+  it. That one is left alone now.
 - Fixed: a text that was added after a correction landed behind the corrected words, in the middle of the text. Now it
-  goes on where you were writing, also above a signature. When you put the cursor somewhere else meanwhile, it goes there.
+  goes on where you were writing, also above a signature (on a Mac). When you put the cursor somewhere else meanwhile,
+  it goes there.
 - Changed: a new README with a logo and an animation, and a [guide](docs/guide.md) with all the details.
 
 ## 0.15.1

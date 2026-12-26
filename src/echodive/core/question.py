@@ -19,6 +19,16 @@ class Question:
         return f"{parts['what']}, in {parts['app']}" if parts else " ".join(self.text.split())
 
     @property
+    def parts(self):
+        """What it wants to do, where and why, and the words that go out."""
+        d = self.details
+        if not d:
+            first, _, rest = self.text.partition("\n\n")
+            return first, rest, ""
+        why = "" if d["why"].startswith("the button says") else f". {d['why'][:1].upper()}{d['why'][1:]}"
+        return f"{d['what']}?", f"In {d['app']}{why}", "\n".join(f"“{text}”" for text in d["written"])
+
+    @property
     def done(self):
         return self._done.is_set()
 

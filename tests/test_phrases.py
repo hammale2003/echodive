@@ -1,5 +1,6 @@
 """Sentences that need no model, and those that Echodive learns from its owner."""
 
+import os
 import types
 
 import pytest
@@ -163,3 +164,14 @@ def test_without_the_file_nothing_is_opened_by_mistake(phrases, monkeypatch):
     monkeypatch.setitem(p.BOOK, "sites", {})
     assert phrases.move("open Safari") is None and phrases.leading("open Safari and write") == ["open Safari and write"]
     assert str(phrases.on_the_web("cats")) == "open https://www.google.com/search?q=cats"
+
+
+def test_two_changes_in_one_moment_are_both_kept(tmp_path):
+    """On a PC, two files that are written within some milliseconds have the same time."""
+    log, file = Logbook(tmp_path), tmp_path / "habits.jsonl"
+    log.keep_habits([{"say": "one"}])
+    assert log.habits() == [{"say": "one"}]
+    when = file.stat().st_mtime_ns
+    log.keep_habits([{"say": "two"}])
+    os.utime(file, ns=(when, when))
+    assert log.habits() == [{"say": "two"}]
