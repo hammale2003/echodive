@@ -189,8 +189,7 @@ class WinHands:
         box = self._point_at(el)
         self.marked, self.clicked = False, el.ref
         self.before = self.signs()
-        if _is_an_answer(el):  # Chrome ignores a press in the first moment, so that nobody agrees by accident
-            time.sleep(max(0.0, self.looked + api.user32.GetDoubleClickTime() / 1000 + 0.05 - time.monotonic()))
+        self._let_you_read(el)
         if (way := _by_itself(el, how)) and (pressed := uia.press(el.ref, way)):
             self._pressed()
             return pressed
@@ -206,6 +205,12 @@ class WinHands:
                     time.sleep(0.02)
         self._pressed()
         return True
+
+    def _let_you_read(self, el):
+        """Chrome ignores the first moment of a question, without a word, so that nobody agrees by accident."""
+        early = self.looked + api.user32.GetDoubleClickTime() / 1000 + 0.05 - time.monotonic()
+        if early > 0 and _is_an_answer(el) and self.stopping.wait(early):
+            raise RuntimeError("stopped")
 
     def drag(self, screen, el, onto):
         self.wait_for_owner(self.stopping)

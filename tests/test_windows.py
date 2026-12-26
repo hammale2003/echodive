@@ -311,7 +311,7 @@ class Late(Broken):
     (("late", "all"), 3),
     (("late", "late", "a part", "all"), 5),  # Firefox, a moment after its start
     (("late", "a part", "all", "a part", "all"), 5),  # a page that changes all the time
-    (("late", "late", "late", "slowly"), 4),  # its first answer comes when there is no time for another
+    (("late",) * 7 + ("slowly",), 8),  # its first answer comes when there is no time for another
     (("broken",), 2),
 ])  # fmt: skip
 def test_an_app_that_does_not_answer_for_a_moment_is_asked_again(monkeypatch, before, asked):
@@ -342,7 +342,7 @@ def test_an_app_that_does_not_answer_for_a_moment_is_asked_again(monkeypatch, be
     before = ("late",) * 99  # one that hangs is not waited for much longer
     times.clear()
     clock[0] = 0.0
-    assert uia.window(1) is None and clock[0] <= uia.AWAY + 2.1
+    assert uia.window(1) is None and clock[0] <= uia.AWAY + 4.1  # two more questions, of two seconds
 
 
 def test_what_is_too_much_for_a_slow_pc(monkeypatch):
@@ -461,6 +461,39 @@ def test_an_app_of_the_store_first_shows_only_its_name():
     assert sonar._may_take(root, frame) == sonar.SHOWS_ITS_NAME
     root.parts.append(n("Window", "Calculator", (87, 64, 320, 500), n("Button", "Seven", (100, 400, 60, 50))))
     assert not sonar._may_take(root, frame)
+
+
+def test_an_app_that_answers_slowly(monkeypatch):
+    """Firefox is busy when it has just started, and half of its page was missing. What came along with the window is on
+    the map, and after a while nothing more is asked."""
+    clock, asked = [0.0], []
+
+    @uia._quiet
+    def document(node):
+        asked.append(node.name)
+        clock[0] += 1
+
+    def slow_field(window, most):
+        asked.append(window)
+        clock[0] += 1
+
+    now = types.SimpleNamespace(monotonic=lambda: clock[0])
+    monkeypatch.setattr(uia, "_document", document)
+    monkeypatch.setattr(uia, "time", now)
+    monkeypatch.setattr(api, "is_field", lambda window: True)
+    monkeypatch.setattr(api, "has_lines", lambda window: False)
+    monkeypatch.setattr(api, "written_in", slow_field)
+    how = {"fixed": False, "can": "Value Text", "live": object()}
+    for toolkit in ("Gecko", "Win32"):
+        fields = [n("Edit", f"{toolkit} {at}", (140, 200 + 20 * at, 90, 19), toolkit=toolkit, window=at + 1, **how)
+                  for at in range(9)]  # fmt: skip
+        fields[8].value = "written before"
+        screen = seen(n("Window", "Shop", (130, 130, 768, 519), *fields, n("Button", "Send", (140, 420, 90, 19))))
+        assert len(screen.elements) == 10 and the(screen, f"{toolkit} 8").text == "written before"
+        assert len(asked) <= 3
+        asked.clear()
+        assert uia.text(fields[0]) == "" and asked  # and later it is asked again
+        asked.clear()
 
 
 def test_what_an_empty_place_to_write_is_called_is_no_text(monkeypatch):
@@ -594,16 +627,21 @@ def test_the_first_moment_of_a_question_in_a_browser(monkeypatch, box, toolkit, 
         (hands, "_bring_front"): lambda screen: None, (hands.WinHands, "_point_at"): lambda self, el: el.rect,
         (hands.WinHands, "signs"): lambda self: None, (hands.WinHands, "_pressed"): lambda self: None,
         (api, "user32"): types.SimpleNamespace(GetDoubleClickTime=lambda: 500),
-        (hands, "time"): types.SimpleNamespace(
-            monotonic=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + s)
-        ),
+        (hands, "time"): types.SimpleNamespace(monotonic=lambda: clock[0], sleep=lambda s: None),
     }.items():  # fmt: skip
         monkeypatch.setattr(*part, does)
     mine, no = hands.WinHands({}), element("button", "Invoke", toolkit=toolkit)
     mine.sonar = types.SimpleNamespace(look=lambda: Screen("Shop", elements=[no]))
+    mine.stopping = types.SimpleNamespace(wait=lambda s: clock.__setitem__(0, clock[0] + s))
     screen = mine.look()
     clock[0] += thought
     assert mine.click(screen, no) and pressed == [pytest.approx(thought + waits)]
+    if waits:
+        mine.stopping, held_by[:] = threading.Event(), [n("Window", "Says", aria=box, toolkit=toolkit)]
+        mine.stopping.set()  # you pressed Esc twice while it waited
+        with pytest.raises(RuntimeError, match="stopped"):
+            mine.click(mine.look(), no)
+        assert len(pressed) == 1
 
 
 def test_where_a_value_is_on_a_slider():

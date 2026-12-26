@@ -32,7 +32,8 @@ OF_THE_WINDOW = {
     "Maximize": "maximize window", "Maximize-Restore": "maximize window",
 }  # fmt: skip
 IN_THE_CORNER = ("Close", "Maximize", "Minimize")  # of a window that draws these buttons itself, from the right
-MAX_ELEMENTS, MAX_TEXTS, MAX_NODES, MAX_SECONDS = 160, 60, 2500, 1.2
+MAX_ELEMENTS, MAX_TEXTS, MAX_NODES = 160, 60, 2500
+MAX_SECONDS = 1.2  # for all questions about single things of a window
 MOST_READ, READ_SECONDS = 12000, 2.0  # characters of a page that is read as a whole, and how long that may take
 LABELLED = ("Edit", "Spinner", "ComboBox", "CheckBox", "RadioButton", "Slider")  # what has its name beside it
 WAKES_UP = 3.0  # seconds that a browser may need to describe a page, the first time that somebody asks
@@ -189,14 +190,15 @@ def fill(screen, roots, large=False, scale=1.0):
     """Put on the map what is in these nodes. `large`: the window fills the screen. `scale`: how much bigger than
     usual this screen shows everything."""
     walk, menus = _Walk(screen, large, scale), []
-    for root, around in roots:
-        before = len(screen.elements)
-        walk.through(root, around)
-        names = {(e.role, e.label) for e in screen.elements[before:]}
-        if around.above and names and any(names <= others for others in menus):
-            del screen.elements[before:]  # Windows 11 draws the menu of a right click twice, one above the other
-        elif around.above:
-            menus.append(names)
+    with uia.for_at_most(MAX_SECONDS):
+        for root, around in roots:
+            before = len(screen.elements)
+            walk.through(root, around)
+            names = {(e.role, e.label) for e in screen.elements[before:]}
+            if around.above and names and any(names <= others for others in menus):
+                del screen.elements[before:]  # Windows 11 draws the menu of a right click twice, one above the other
+            elif around.above:
+                menus.append(names)
     walk.tidy()
 
 
@@ -208,8 +210,8 @@ class _Walk:
         self.parts = {}  # {the number of an element: the part of the window that it is in}
 
     def through(self, root, around):
-        queue, seen, end = [(root, around)], 0, time.monotonic() + MAX_SECONDS
-        while seen < len(queue) and seen < MAX_NODES and time.monotonic() < end:
+        queue, seen = [(root, around)], 0
+        while seen < len(queue) and seen < MAX_NODES:
             node, around = queue[seen]
             seen += 1
             if node.kind in SKIPPED or node.kind == "MenuBar" and node.id == "SystemMenuBar":

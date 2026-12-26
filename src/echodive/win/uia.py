@@ -5,6 +5,7 @@ raises when one does not answer: callers get None and carry on."""
 
 import contextlib
 import functools
+import math
 import sys
 import threading
 import time
@@ -29,7 +30,7 @@ PATIENCE = 2000  # milliseconds for an app that does not answer
 ANSWERS = 1.0  # seconds for a press. A button may only answer when the question that it opened is closed again
 TOO_LATE = -2146233083  # what Windows says when an app took longer than that
 IN_PIECES = 1.5  # seconds to read a window part by part, when it cannot be read at once
-AWAY = 8.0  # seconds that an app may not answer at all, as Firefox does in the first moments after its start
+AWAY = 15.0  # seconds that an app may not answer at all, as Firefox does in the first moments after its start
 ENOUGH = 4  # answers after that, when each of them is different, because the page moves
 OLD = ("Win32", "WinForm")  # each field is a window of its own there
 LONGEST = 20000  # characters of a text that is read
@@ -150,11 +151,31 @@ def _com():
         return _kept()
 
 
+_patience = threading.local()
+
+
+@contextlib.contextmanager
+def for_at_most(seconds):
+    """An app that is busy may need a second for each question. After this time it is asked nothing more in here. What
+    it said about its window at the start is there anyway."""
+    _patience.ends = time.monotonic() + seconds
+    try:
+        yield
+    finally:
+        del _patience.ends
+
+
+def _in_time():
+    return time.monotonic() < getattr(_patience, "ends", math.inf)
+
+
 def _quiet(f):
-    """None when the app does not answer, or when what was asked about is gone."""
+    """None when the app does not answer in time, or when what was asked about is gone."""
 
     @functools.wraps(f)
     def ask(*args, **more):
+        if not _in_time():
+            return None
         try:
             return f(*args, **more)
         except _com().errors:
@@ -385,7 +406,7 @@ def text(node, most=LONGEST):
     """All that is written in it now."""
     if node.secret:
         return ""
-    if (field := _old_field(node)) and (said := api.written_in(field, most)) is not None:
+    if (field := _old_field(node)) and _in_time() and (said := api.written_in(field, most)) is not None:
         return flat(said)
     whole = _document(node) if "Text" in node.can and node.live is not None else None
     said = _said(whole, most) if whole else None
