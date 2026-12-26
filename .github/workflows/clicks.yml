@@ -5,24 +5,18 @@ on:
 permissions:
   contents: write
 jobs:
-  again:
+  bigger:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest]
-        part: [edge]
-        copy: [1, 2, 3, 4, 5, 6]
-        include:
-          - {os: windows-latest, part: files, copy: 7}
-          - {os: windows-11-arm, part: files, copy: 8}
-          - {os: windows-latest, part: bar, copy: 9}
-          - {os: windows-11-arm, part: bar, copy: 10}
-          - {os: windows-latest, part: claude, copy: 11}
-    name: ${{ matrix.part }}${{ matrix.copy }} ${{ matrix.os }}
+        os: [windows-latest, windows-11-arm]
+        part: [notepad, edge, files, settings, bar]
+    name: big ${{ matrix.part }} ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     env:
       PYTHONUTF8: "1"
+      BIGGER: "2"
       ECHODIVE_HOME: C:\echodive-home
     steps:
       - uses: actions/checkout@v4
@@ -40,4 +34,4 @@ jobs:
           mkdir -p shots && cd shots && git init -q -b pictures
           git config user.name "github-actions" && git config user.email "github-actions@users.noreply.github.com"
           git add -A && git commit -q --allow-empty -m "pictures of the test"
-          git push -q -f https://x-access-token:${{ github.token }}@github.com/${{ github.repository }} HEAD:try/pictures-${{ matrix.os }}-again${{ matrix.copy }}
+          git push -q -f https://x-access-token:${{ github.token }}@github.com/${{ github.repository }} HEAD:try/pictures-${{ matrix.os }}-big-${{ matrix.part }}

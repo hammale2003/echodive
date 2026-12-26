@@ -183,6 +183,34 @@ def no_first_start():
         windows("after the first start")
 
 
+def as_a_laptop(steps):
+    """A larger screen, on which Windows shows everything bigger: 1 is 125 %, 2 is 150 %."""
+    import ctypes
+    from ctypes import wintypes as w
+
+    class Mode(ctypes.Structure):
+        _fields_ = [
+            ("name", w.WCHAR * 32), ("spec", w.WORD), ("driver", w.WORD), ("size", w.WORD), ("extra", w.WORD), ("fields", w.DWORD),
+            ("x", w.LONG), ("y", w.LONG), ("turned", w.DWORD), ("fixed", w.DWORD), ("paper", ctypes.c_short * 5),
+            ("form", w.WCHAR * 32), ("pixels", w.WORD), ("bits", w.DWORD), ("width", w.DWORD), ("height", w.DWORD),
+            ("flags", w.DWORD), ("often", w.DWORD), ("rest", w.DWORD * 8),
+        ]  # fmt: skip
+
+    user, modes = ctypes.WinDLL("user32"), {}
+    mode = Mode(size=ctypes.sizeof(Mode))
+    while user.EnumDisplaySettingsW(None, len(modes), ctypes.byref(mode)):
+        modes[len(modes)] = Mode.from_buffer_copy(mode)
+    sizes = {(m.width, m.height): m for m in modes.values()}
+    print("sizes of the screen:", sorted(sizes))
+    best = next((size for size in ((1920, 1200), (1920, 1080), (1680, 1050), (1600, 1200)) if size in sizes), max(sizes))
+    print("change to", best, "->", user.ChangeDisplaySettingsW(ctypes.byref(sizes[best]), 0))
+    time.sleep(2)
+    print("show it bigger ->", user.SystemParametersInfoW(0x009F, steps, None, 1))
+    time.sleep(3)
+    print("of a window now:", {a.title[:30]: api.scale(a.id) for a in api.windows()}, "| the screen:", user.GetSystemMetrics(0),
+          user.GetSystemMetrics(1), "| the bar:", api.taskbar() if hasattr(api, "taskbar") else "")  # fmt: skip
+
+
 def no_linux():
     """This machine opens a window of Linux by itself, a while after somebody signed in, and it stands in front."""
     told = False
@@ -1062,6 +1090,8 @@ if __name__ == "__main__":
     faulthandler.dump_traceback_later(840 if sys.argv[1] == "model" else 340 if sys.argv[1] == "clicks" else 280, exit=True, file=sys.stdout)
     uia.start()
     windows("at the start")
+    if os.environ.get("BIGGER"):
+        as_a_laptop(int(os.environ["BIGGER"]))
     no_first_start()
     try:
         globals()[sys.argv[1]]()
