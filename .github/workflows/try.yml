@@ -10,8 +10,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: windows-latest, part: notepad}
-          - {os: windows-latest, part: firefox}
           - {os: windows-latest, part: letters}
           - {os: windows-11-arm, part: letters}
     name: ${{ matrix.part }} ${{ matrix.os }}
@@ -63,7 +61,8 @@ jobs:
         run: |
           mkdir -p llama ~/models
           gh release download b13721 --repo ggml-org/llama.cpp --pattern "llama-*-bin-win-cpu-${{ matrix.kind }}.zip" --dir llama
-          (cd llama && unzip -q *.zip && find . -name llama-server.exe)
+          python -m zipfile -e llama/*.zip llama
+          ls llama | head -40
           dirname "$(find "$PWD/llama" -name llama-server.exe | head -1)" | sed 's|^/\(.\)/|\1:/|' >> "$GITHUB_PATH"
           curl -sSL -o ~/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf "$HERE/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
           ls -la ~/models

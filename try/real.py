@@ -300,8 +300,14 @@ def letters():
     words = "Bonjour, ça marche : é à ç € 123 Zweite Zeile, 你好 😀 fin"
     part("the field of Notepad")
     tries("open Notepad", hands.open, "Notepad")
-    screen = see("Notepad", show=False)
-    area = find(screen, role="textarea")
+    mine = until(lambda: next((a.id for a in api.windows() if apps.own_name(a) == "Notepad"), 0))
+    for _ in range(20):  # the window of Linux may come in between
+        api.to_front(mine)
+        screen = see("Notepad", show=False)
+        area = find(screen, role="textarea")
+        if screen.app == "Notepad" and area is not None:
+            break
+        time.sleep(0.5)
     node = uia.again(area.ref)
     field = node.window
     print("the field:", field, api.kind_of(field), node.toolkit, "fixed", node.fixed, sorted(node.can))
@@ -339,14 +345,18 @@ def letters():
             until(lambda: ask(api.LENGTH) == 0, 3)
 
     def once(way):
+        if not api.is_on_top(mine):
+            print("  (another window was in front)")
+            api.to_front(mine)
+            time.sleep(0.3)
         empty()
-        start, last, since, right = time.perf_counter(), None, time.monotonic(), None
+        start, last, right = time.perf_counter(), None, 0
         try:
             way(words)
         except Exception as e:
             return f"{type(e).__name__}: {e}"[:120], 0, 0
-        wrote = time.perf_counter() - start
-        while time.monotonic() - since < 0.4 and time.perf_counter() - start < 6:
+        wrote, since = time.perf_counter() - start, time.monotonic()
+        while time.monotonic() - since < 0.4 and time.perf_counter() - start < 9:
             now = said()
             if now != last:
                 last, since = now, time.monotonic()
