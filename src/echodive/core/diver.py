@@ -30,6 +30,7 @@ from .gate import plain
 from .instinct import exactly_named, is_stop, remembered
 from .language import (
     AT_ONCE,
+    EXPLAINS,
     QUITS,
     SAYS,
     WORDS_ONLY,
@@ -51,7 +52,7 @@ from .meaning import APP, DO, DO_IT, FIND, LONG_TEXT, NO, OTHER, Meaning, before
 from .phrases import Find, Phrases, host_of, to_find, to_open
 from .picture import looks_new
 from .question import Question
-from .screen import CLOCK, CLOSE_WINDOW, FIELDS, PLACES, Screen
+from .screen import CLOCK, CLOSE_WINDOW, FIELDS, PLACES, Element, Screen, is_in
 from .sight import Sight
 from .spoken import heard, joined, like_an_order, without_politeness, yes_or_no
 from .words import correction
@@ -68,6 +69,9 @@ DOUBTED = "Write only the name, or ask for the address. If you do read it on the
 WRITTEN = "refused: that text is already in this field. Go on with the next step, or answer done"
 BY_NAME = "When you do mean this app, write quit and its name"
 NO_MOVE = "not done, this is no valid move"
+GONE = "not done, it was gone or had another name by then. Look at the new map and press it there"
+NOT_IN_IT = "not done, the cursor is not in that field any more"
+STILL_TO_DO = "you say that this is finished, but your last move did not work. Do it now, or answer end when it is so"
 CHANGED = ". Now on the map: "
 MOVES_FOCUS = ("tab", "shift+tab", "cmd+a")  # these leave the window as it was
 # The slider itself says where it is, pointing at something changes nothing, and an app that quit is gone.
@@ -77,6 +81,19 @@ FEW = 4  # a window with fewer readable things than this shows a drawing, a game
 LOADING = "The model on this Mac is still loading. Until then, say “Echodive” first"
 NO_ANSWER = "The model on this Mac does not answer, so say “Echodive” first"
 APPEARS = 15  # seconds to wait for a button that comes by itself
+YOUR_TURN = 120  # seconds that it waits for you, when you do the steps yourself
+RESTS, LOOKS_AGAIN = (
+    1.0,
+    1.0,
+)  # seconds without your mouse and keyboard before it looks at what you did, and between looks
+MOST_SAID = 12  # sentences of one explanation
+READING, READS, TALKS = (
+    1.0,
+    17,
+    40,
+)  # seconds to find a sentence, then letters in a second that you read, or that a voice says at most
+WIDE, HIGH = 700, 120  # in a bigger thing, the cursor goes to the point itself and not to the middle
+YOU_STOPPED = "I am not waiting any more. Say “go on” when you want the next step."
 DEEP = 4  # presses that the model on this Mac may need for one thing: the settings, a page of them, a button there
 NO_BUTTON, NOT_HERE = "I see no button for that now.", "I do not see that here."
 NO_ROOM = " Too little memory is free to look at the picture, so I only know the names."
@@ -196,6 +213,7 @@ class Diver:
         self.below = {}  # what stood in a new letter before anything was written: your signature. Never saved
         self.on_step = self.on_result = lambda *_: None  # the app shows these
         self.on_answer = self.on_question = lambda *_: None  # and says these
+        self.on_say = lambda text: None  # says one sentence, and gives back a question: is it still being said?
         self.lesson = None  # what the owner is showing right now
         self.last_result = ""
         self.last_proof = ""  # the words on screen that showed the last dive worked
@@ -242,6 +260,8 @@ class Diver:
             self.goal = ""  # the owner said nothing here, so web addresses are confirmed
             if self.screen is None:
                 self.see()
+            if move.verb == EXPLAINS:
+                return "said" if self.says(move.text, self.thing_of(move)) else "stopped"
             self.find_places(move)
             worked, note = self.move(move)
             return self.whole_text if worked and move.verb == "read" and self.acting else note
@@ -342,6 +362,19 @@ class Diver:
     def asks(self, said):
         """Do you want to be told something? For a model on this Mac that does the work alone."""
         return self.known.get(("asks", _same_words(said)), lambda: self.model.asks(said))
+
+    def wonders(self, said):
+        """Do you want something explained, or to learn how it is done? The same."""
+        return self.known.get(("wonders", _same_words(said)), lambda: self.model.wonders(said))
+
+    def explain(self, said, screen):
+        """(thing, sentence), one after the other, from the model on this Mac."""
+        try:
+            mouse, marked = self.hands.meant(screen)
+        except Exception as e:  # most sentences do not need it
+            print("mouse:", e, flush=True)
+            mouse, marked = None, ""
+        return self.model.explain(said, screen, mouse, marked, self.hands.language(said))
 
     def quits(self, said):
         """Do these words want the app that they name to end as a whole? For a model on this Mac that works alone."""
@@ -831,6 +864,9 @@ class Diver:
             return
         if not mine and len(said.split()) > SHORT:
             return  # people who talk to each other
+        if mine and self.wonders(said):
+            self.aimed_at = _same_words(said)
+            return
         if mine and self.asks(said):
             self.answer_to(said, screen) or self.shown_answer(said, screen)
             self.aimed_at = _same_words(said)
@@ -954,8 +990,49 @@ class Diver:
     def first_question(self, goal, screen, brain):
         self.with_picture(screen, brain)
         return prompts.cloud_turn(
-            self.log.about(screen.app), prompts.map_for_cloud(screen), goal, recent=self.just_before()
+            self.log.about(screen.app), prompts.map_for_cloud(screen), goal, recent=self.just_before(),
+            about_this=self.this(screen),
         )  # fmt: skip
+
+    def this(self, screen):
+        """What you may mean by "this": what is under your mouse, and what you marked."""
+        try:
+            return prompts.what_they_mean(screen, *self.hands.meant(screen))
+        except Exception as e:  # most sentences do not need it
+            print("mouse:", e, flush=True)
+            return ""
+
+    def thing_of(self, move):
+        """What a sentence is about: a thing with a number, or what stands at that point of the window. Else None."""
+        screen = self.screen
+        if move.id is not None:
+            return screen.find(move.id)
+        at = move.spot and (screen.picture.point(move.spot) if screen.picture else move.spot)
+        if not at or screen.bounds and not is_in(screen.bounds, at):
+            return None
+        thing = screen.thing_at(at)
+        if thing and thing.rect[2] <= WIDE and thing.rect[3] <= HIGH:
+            return thing
+        return Element(0, "place", rect=(at[0] - 4, at[1] - 4, 8, 8))
+
+    def says(self, text, el=None):
+        """One sentence of an explanation: out loud, and beside the cursor on the thing that it is about. Comes back
+        when it was said. False: you said something yourself, so the rest of it can wait."""
+        began, notes, going = time.monotonic(), len(self.notes), True
+        try:
+            self.hands.point(el, text) if el else self.hands.says(text)
+        except Exception as e:  # the thing is gone, and the sentence is still true
+            print("point:", e, flush=True)
+        voice = self.on_say(text)
+        while going and not self.stopping.wait(0.03):
+            if self.next_order or len(self.notes) > notes:
+                return False
+            since = time.monotonic() - began
+            going = voice() if voice else since < READING + len(text) / READS
+            if going is None:
+                return False
+            going = (going or since < len(text) / TALKS) and since < 10 + len(text) / 5
+        return not self.stopping.is_set()
 
     def just_before(self):
         """What you asked in the last minutes and what was done, for "do it again" and "not that one". What you
@@ -1076,8 +1153,21 @@ class Diver:
         el = self.hands.what_is_at(screen, at, called)
         return el.id or screen.add_place(el).id
 
-    def move(self, m):
-        """Check one move and do it. Returns (worked, note)."""
+    def _where_it_is_now(self, old, el):
+        """A page that draws itself again has a new button with the same name. In another window, the same name may do
+        something else."""
+        if el.role == "command" or el.id >= PLACES or not el.label:
+            return None
+        new = self.see()
+        if (new.app, new.title) != (old.app, old.title):
+            return None
+        same = [e for e in new.elements if (e.role, e.label) == (el.role, el.label)]
+        same = same if len(same) == 1 else [e for e in same if e.rect == el.rect]
+        return same[0] if len(same) == 1 else None
+
+    def move(self, m, again=True):
+        """Check one move and do it. Returns (worked, note). `again`: a button that was drawn again meanwhile is looked
+        for once. Not after a question: your yes was for the one that you saw."""
         screen = self.screen
         self.what_quits(m)
         self._name_the_app(m)  # before the gate, so a nickname cannot hide a password app
@@ -1100,15 +1190,18 @@ class Diver:
                 return False, SAID_NO
             # The yes was for this app with this text in it, and for nothing else.
             if self.hands.look().written() != asked_about:
-                return False, "the screen changed while the owner was deciding"
+                return False, "not done, the screen changed while the owner was deciding"
             self.approved.append(el.name if el else str(m))
         if el is None:
             self.hands.point_at_nothing()
         if m.verb not in (*CERTAIN, "read"):  # these do not need your mouse, or wait for it themselves
             self.hands.wait_for_owner(self.stopping, el if m.verb == "click" else None)
         # Last checks, as late as possible: the owner may have taken a while to answer.
-        if el and not self.hands.still_there(el) or there and not self._keys_go_there(m, screen):
-            return False, "the screen changed"
+        if el and not self.hands.still_there(el):
+            new = self._where_it_is_now(screen, el) if again and verdict != gate.ASK and m.verb != "drag" else None
+            return self.move(replace(m, id=new.id), again=False) if new else (False, GONE)
+        if there and not self._keys_go_there(m, screen):
+            return False, NOT_IN_IT
         if self.stopping.is_set() or not self.on:
             return False, "stopped"
         if verdict == gate.ASK:
@@ -1264,6 +1357,7 @@ class Dive:
         self.effect, self.refused = "", False  # the last thing that a move changed, and did the owner say no
         self.opened = self.empty_form = False  # did a button of this dive bring something to write in, still empty
         self.says = ""  # the words of the model itself, for you
+        self.told = []  # the sentences of an explanation, so far
         self.then = ""  # "and send it", when the words before it were a text to write
         self.invented = set()  # addresses that nobody gave
         self.pressed, self.worked = "", set()  # the button of the last move, and those that changed something
@@ -1285,10 +1379,13 @@ class Dive:
         self.reached, self.changed = False, ""  # the goal looks reached, and what showed it
         # (screen, move) pairs, to notice a model that goes round in circles
         self.tried = set(before.tried) if before and goes_on else set()
+        self.trying = None  # the last of them
         self.asked = self.driver = diver.cfg["brain"]  # your choice, and who drives
         self.problem, self.took_over = "", False  # why it is not your choice
         self.reading = None  # the answer of a big model, while it is being written
         self.mistake = ""  # a line of its last answer that was no move
+        self.missed = []  # the moves that did not work, and why. The journal keeps them
+        self.not_done = self.reminded = False  # was the last move one of them, and does the model know that
         self.unseen = False  # the last move only put the cursor somewhere, and no window shows that
         self.certain = ""  # what the last move did, when no look at the window is needed to know it
         self.small = diver.small
@@ -1317,15 +1414,18 @@ class Dive:
             brain=self.driver,
             mode=self.cfg["mode"],
             moves=self.route,
+            **({"missed": [self._without_texts(m)[:160] for m in self.missed]} if self.missed else {}),
             proof=self._without_texts(self.d.last_proof)[:200],
             first_move=self.first_move and round(self.first_move, 2),
             seconds=round(time.monotonic() - self.started, 1),
         )
-        if self.reached_goal and self.d.acting and not (self.small or isinstance(self.goal, Perhaps)):
+        if self.reached_goal and self.d.acting and not (self.small or self.told or isinstance(self.goal, Perhaps)):
             self.d.phrases.learn(self.goal, self.route)
-        if self.d.acting:
+        if self.d.acting or self.told:
             did = ", ".join(name_step(step) for step in self.route[-4:]) or "nothing"
             what = f"“{self.goal}”. You did: {did}. Result: {self._without_texts(result, self._last_move())[:160]}"
+            if self.told:
+                what = f"“{self.goal}”. You explained: {' '.join(self.told)[:1500]}"
             self.d.recent.append((time.monotonic(), self.asked, what))
         return result
 
@@ -1591,7 +1691,11 @@ class Dive:
         you."""
         said = str(self.goal)
         try:
-            if perhaps and not (self.goal.named or self.d.is_for_me(said)) or not self.d.asks(said):
+            if perhaps and not (self.goal.named or self.d.is_for_me(said)):
+                return ""
+            if self.d.wonders(said) and (told := self._explain_it(said)):
+                return told
+            if not self.d.asks(said):
                 return ""
             answer = self._what_you_ask(said)
             if not answer and self.new_page and self.d.acting:
@@ -1600,6 +1704,17 @@ class Dive:
             return ""  # the next question meets the same problem, and explains it
         self.reached_goal = bool(answer)
         return self._tell(answer)
+
+    def _explain_it(self, said):
+        """What you do not understand, sentence by sentence. The next one is written while you hear this one."""
+        for el, text in self.d.explain(said, self.d.screen):
+            thing = el if el.rect[2] and el.rect[3] else None
+            if not self._explain(text, thing, f'say "{text}"'):
+                break
+        if self.d.stopping.is_set():
+            return "Stopped."
+        self.reached_goal = bool(self.told)
+        return self._all_told()
 
     def _ask_there(self, said, el):
         """ "What is in the readme?" and "how many tags are there?": it opens what you named, and reads the answer
@@ -1932,6 +2047,14 @@ class Dive:
         self.ended, looked_before = False, self.saw_nothing
         if not self.route and self.history and self.history[-1].endswith(NO_MOVE):
             return self._stuck()  # it believes that it was done
+        if self.not_done and not self.reminded:
+            self.reminded = True
+            self.history.append(STILL_TO_DO)
+            return None
+        if self.told and not self.moved:
+            self.reached_goal = True
+            self._tell(self.answer)
+            return self._all_told()
         only_looked = all(step.partition(" ")[0] in LOOKS for step in self.route)
         if self.answer and only_looked or self.certain:
             self.reached_goal = True
@@ -1949,7 +2072,7 @@ class Dive:
             return "Stopped."
         if len(self.d.notes) > self.noted:
             return None  # "no, the second one"
-        last = name_step(self.route[-1]) if self.route else "it was done already"
+        last = self._named(self.route[-1]) if self.route else "it was done already"
         last = last[:1].upper() + last[1:]
         if not changed and self.hurried:
             self.reached_goal = True
@@ -1960,13 +2083,18 @@ class Dive:
         self.reached_goal = True
         if not changed:
             return f"{last}. I see no change in the window."
-        return self._tell(self.answer) or f"Done: {short(name_step(self.route[-1]) if self.route else last, 60)}"
+        return self._tell(self.answer) or f"Done: {short(self._named(self.route[-1]) if self.route else last, 60)}"
+
+    def _named(self, step):
+        """A step in a few words. An address is long, and nobody says it."""
+        verb, _, address = step.partition(" ")
+        return f"Open {self.d.phrases.site_at(address)}" if verb == "open" and "://" in address else name_step(step)
 
     def _stuck(self):
         """It may have done the job without noticing, so say what was really done."""
         if not self.route:
             return "I got stuck. Last: " + (self.history[-1] if self.history else "no valid move")
-        steps = ", ".join(name_step(step) for step in self.route[-3:])
+        steps = ", ".join(self._named(step) for step in self.route[-3:])
         return f"I got stuck and stopped. Please check the result. Last steps: {steps}"
 
     def _open_at_once(self, move):
@@ -2049,7 +2177,9 @@ class Dive:
         return prompts.cloud_turn(
             self.d.log.about(screen.app), prompts.map_for_cloud(screen, before), self.goal, self.history,
             self.d.notes, self.d.just_before(), self.finished, self.advice,
-            self.same and bool(self.history) and not (self.unseen or self.certain), self.d.whole_text,
+            self.same and bool(self.history) and not (self.unseen or self.certain or self.told or self.not_done),
+            self.d.whole_text,
+            self.d.this(screen) if self.d.notes or not self.history else "",
         )  # fmt: skip
 
     def _prompt(self, brain):
@@ -2088,7 +2218,7 @@ class Dive:
             if self.same:  # the last move did nothing: do not wander through the menu bar
                 tried |= {f"click {e.id}" for e in self.d.screen.elements if e.role == "menu"}
         self.ended = self.moved = look_first = False
-        self.mistake = ""
+        self.mistake, only_told, about = "", False, None
         for line in lines(self._answer(brain, prompt, tried, most)):
             if self.d.stopping.is_set():
                 return "Stopped.", worked
@@ -2098,8 +2228,8 @@ class Dive:
                 break  # it believes that this was done, and what follows needs it
             if move is None or self.small and move.verb in ("end", "nothing"):  # only big models know these two
                 continue
-            if move.verb in SAYS and self._is_old(self.reading):
-                self.history.append("the text on the screen changed while you answered")
+            if move.verb in (*SAYS, EXPLAINS) and self._is_old(self.reading):
+                self.history.append("your answer was not used, the text on the screen changed meanwhile. Answer again")
                 return None, worked
             if move.verb == "end":
                 self.ended, self.answer = True, move.text
@@ -2108,6 +2238,23 @@ class Dive:
                 break
             if self.first_move is None:
                 self.first_move = time.monotonic() - asked
+            if move.verb == EXPLAINS and not self.small:
+                about, only_told = move, not count
+                el = self.d.thing_of(move)
+                line = self._told(move, el if el and el.id else None)
+                if self._explain(move.text, el, line) and len(self.told) < MOST_SAID:
+                    continue
+                if self.d.stopping.is_set():
+                    return "Stopped.", True
+                if len(self.d.notes) > self.noted:
+                    return None, True
+                self.reached_goal = True
+                return self._all_told(), True
+            if move.verb == "wait" and only_told:
+                if not self._wait_for_you(about):
+                    return self._not_yet()
+                return None, True
+            only_told = False
             count += 1
             if move.verb == "nothing":
                 return (self._stuck() if self.route else NOT_AN_ORDER), worked
@@ -2142,6 +2289,9 @@ class Dive:
                 look_first = True  # only "end" may still follow
         if self.d.stopping.is_set():
             return "Stopped.", worked
+        if only_told and not self.mistake:
+            self.ended = True  # also when it forgot to say so
+            return None, True
         if not self.d.acting:
             told = self._tell(self.answer) if self.answer and not self.history else ""
             return told or self._practice(), worked  # an answer touches nothing
@@ -2196,7 +2346,52 @@ class Dive:
     def _is_old(self, answer):
         """Was "there are 2 items" written while there were 2, and are there 3 now? The buttons are the same."""
         early = isinstance(answer, Early) and not self.route
-        return early and answer.facts != self.d.screen.steady()
+        return early and not self.told and answer.facts != self.d.screen.steady()
+
+    def _explain(self, text, el, line):
+        """One sentence of an explanation. It touches nothing, so practice mode does it too. False: that is enough."""
+        self.d.status = "explaining"
+        self.told.append(text)
+        self.history.append(f"{line}: said")
+        return self.d.says(text, el)
+
+    def _all_told(self):
+        """All of an explanation, to read it again. It was said out loud already."""
+        self.says = " ".join(filter(None, [*self.told, self.answer]))
+        return self.says
+
+    def _wait_for_you(self, move):
+        """You want to do it yourself, so now it is your turn. It goes on when the window has changed because of you."""
+        old, began, looked, notes = self.d.screen, time.monotonic(), 0.0, len(self.d.notes)
+        self.d.status = "your turn"
+        try:
+            while time.monotonic() - began < YOUR_TURN and not self.d.next_order and len(self.d.notes) == notes:
+                if self.d.stopping.wait(0.1):
+                    return False
+                now, idle = time.monotonic(), self.d.hands.idle()
+                if not RESTS <= idle <= now - began or now - looked < LOOKS_AGAIN:
+                    continue  # you did nothing yet, or you are doing it now
+                looked = now
+                if self.d.see().steady() != old.steady():
+                    self.d.hands.settle()
+                    self.seen = self.d.see().news(old)[:3]
+                    self.history.append(f"wait: they did something{CHANGED}{', '.join(self.seen)}")
+                    return True
+                el, before = self.d.screen.find(move.id), old.find(move.id)
+                if el and before and el.label == before.label and el.rect != before.rect:
+                    self.d.hands.point(el, move.text)
+            return False
+        finally:
+            self.started += time.monotonic() - began  # your time is not its time
+
+    def _not_yet(self):
+        """You did not do the step."""
+        if self.d.stopping.is_set():
+            return "Stopped.", True
+        if len(self.d.notes) > self.noted:
+            return None, True
+        self.reached_goal = True
+        return self._all_told() if self.d.next_order else YOU_STOPPED, True
 
     def _other_name(self, move):
         """It wrote a name behind the number, and that is not the name of this thing. "The Skip button" is."""
@@ -2228,7 +2423,7 @@ class Dive:
             return ""
         if self.small and move.verb == "click" and el and self._did_its_work(el):
             return ENOUGH
-        now = (self._here(), str(move))
+        now = self.trying = (self._here(), str(move))
         if now in self.tried:
             return AGAIN
         self.tried.add(now)
@@ -2319,6 +2514,12 @@ class Dive:
             good, note = (False, wrong) if wrong else self.d.move(move)
         except Exception as e:
             good, note = False, f"failed: {e}"
+        self.not_done = not good and note.startswith(("not done", "failed"))
+        if not good:
+            what = f'{move.verb} "{el.label}"' if el else move.verb
+            self.missed.append(f"{what}: {note}")
+        if self.not_done and (note == GONE or not self.small):
+            self.tried.discard(self.trying)  # it did not happen, so to do it now is not to do it twice
         self.texts += [t for t in (move.text, move.old) if t and move.verb in ("type", "replace")]
         if good and self.d.acting and move.verb in CERTAIN:
             what = f"Done: {el.name}, {note.removeprefix('done, ')}" if move.verb == "set" else ""

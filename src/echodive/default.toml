@@ -11,6 +11,7 @@ halo    = true       # show the cursor of Echodive, which goes to each button be
 button  = true       # a round button on your screen: click it and talk, click it again to stop
 pill    = true       # show what is happening at the top of the screen
 talk    = "answers"  # "answers" says out loud what you asked to know, and its own questions. "everything", or "never"
+guard   = true       # while your voice is on, the model on this Mac warns you of tricks in the window in front
 journal = true       # keep a local list of past dives
 
 max_steps   = 25     # the air tank: a dive ends when either one runs out

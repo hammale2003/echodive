@@ -31,6 +31,12 @@ def language_name(text):
     return str(NSLocale.localeWithLocaleIdentifier_("en").localizedStringForLanguageCode_(code)) if code else ""
 
 
+def yours():
+    """The first language of this Mac: "French"."""
+    code = next(iter(NSLocale.preferredLanguages()), "en").split("-")[0]
+    return str(NSLocale.localeWithLocaleIdentifier_("en").localizedStringForLanguageCode_(code) or "")
+
+
 def language(*texts):
     """The language of the first text that is long enough to tell, such as "fr", or an empty string."""
     (recognizer,) = _classes("NaturalLanguage", "NLLanguageRecognizer")

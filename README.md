@@ -117,13 +117,26 @@ questions*, *Everything* and *Never*.
 
 **It shows you.** *Where do I change the sound?* The cursor goes there, and nothing is pressed.
 
+**It explains.** *Explain this bill to me.* *Why is there an error?* It talks like a friend beside you, one short
+sentence after the other, and its cursor goes to each thing while it talks about it. *What is this?* is about what is
+under your mouse, or the words that you marked. *Show me how to make a chart, I want to do it myself*: it shows one
+step, waits until you did it, and shows the next one (the model on your Mac shows the first step only). Say *stop*, or
+anything else, and it is quiet.
+
+**It watches over you.** While your voice is on, the model on your Mac reads the window in front, and warns you when
+somebody tries to trick you: a parcel that costs 1.99 €, a "new number" of your child, a page that only looks like your
+bank. It saw 51 of 55 invented tricks and raised no alarm in 169 normal windows. So it helps, but it does not see
+everything: no warning does not mean that all is well. It needs a model on your Mac, because this never goes to a cloud.
+**Settings > Warn me of tricks and fake messages** switches it off.
+
 **One after the other.** With a cloud brain, *no, the other one*, *do it again* and *it is not expanded* are about what
 you just asked.
 
 **A cursor of its own.** It flies to the button, shows its name, and presses only when it is there. Your own pointer
-stays where your hand left it. It shows your voice while you talk, turns orange when it asks you something, green when
-it worked and red when it did not. See it without touching anything: `.venv/bin/python -m echodive.ui.overlay`. It
-follows *Reduce Motion*. `halo = false` in the settings file switches it off.
+stays where your hand left it. A small light spreads from its tip when it presses. It shows your voice while you
+talk, glows orange when it asks you something, and turns green when it worked and red when it did not. See it
+without touching anything: `.venv/bin/python -m echodive.ui.overlay`. It follows *Reduce Motion*. `halo = false` in
+the settings file switches it off.
 
 A request with several steps is done one step at a time. When a step does not work, it stops there and says
 which one. When it is not sure, it asks you before going on. Apps can be named as you like: "note",
@@ -251,8 +264,10 @@ key apply to them.
   `ask = "always"` to confirm every move.
 - With a local brain, everything stays on your Mac. With a cloud brain, or when Claude Code or Codex calls `look`, the
   text of the front window goes to that company. A cloud brain also gets a picture of that window (when you allowed it,
-  with password fields painted black), the names of the menu commands, your last three requests, and your words so far
-  when you pause.
+  with password fields painted black), the names of the menu commands, your last three requests, your words so far
+  when you pause, and with a request what is under your mouse and the words that you marked.
+- The guardian reads your windows with the model on your Mac only, also when a cloud brain does the work. It keeps
+  nothing. **It can miss a trick**, so stay careful yourself.
 - Your voice, and the voice of Echodive, never leave the Mac.
 - Your requests and results are kept in `~/.echodive`. The text it typed and the pictures are not. There is no
   telemetry.
@@ -273,6 +288,7 @@ More in [SECURITY.md](SECURITY.md).
 - Each order to Claude Code uses a little of your plan: one question, or a few for a longer task. A pause in your
   sentence can cost one more, and so can a video that says something like an order while your voice is on.
 - Proof shows that something appeared on screen, not that it is what you meant.
+- The guardian was tested on invented tricks and on recorded windows, not yet on real mail.
 - Small models do best with short tasks. Run `echodive bench` to score yours.
 - It has one window at a time in view: the front one.
 
@@ -300,6 +316,7 @@ how to change it.
 ## Thanks
 Inspired by OpenAI Skydive, by [NVIDIA NOCA](https://github.com/NVIDIA/NOCA) (Apache 2.0) for binding actions to what
 was seen and asking for evidence, by [Stardive](https://github.com/DanielOu1208/stardive) (Apache 2.0) for starting
-early, and by [Freefall](https://github.com/walidboulanouar/freefall) (MIT), whose notes on keyboard layouts prevented
-a nasty bug here. The code is written from scratch. Not affiliated with any of them. The phone page uses the
+early, by [Clicky](https://github.com/farzaa/clicky) (MIT) for a cursor that explains, and by
+[Freefall](https://github.com/walidboulanouar/freefall) (MIT), whose notes on keyboard layouts prevented a nasty bug
+here. The code is written from scratch. Not affiliated with any of them. The phone page uses the
 [Saira](https://github.com/Omnibus-Type/Saira) typeface (SIL Open Font License). MIT license.

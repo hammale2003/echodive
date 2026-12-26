@@ -17,6 +17,8 @@ src/echodive/
     choose.py     which button, row or menu command do you mean? asks the local model
     ahead.py      what is worked out before you stop talking, once, and the newest first
     meaning.py    the other short questions to the local model: is it an order, which steps, what to write
+    tricks.py     the questions of the guardian, with their examples
+    angel.py      the guardian: reads the window in front on this Mac, and warns you when somebody tries to trick you
     talk.py       one sentence, followed while it is being said
     echo.py       which words that the microphone heard are its own voice
     spoken.py     from speech to orders: noise, politeness, names of apps
@@ -89,6 +91,29 @@ language of the text. `echo.without()` takes its own words out of what the micro
 stops at once, and the words are an order. That needs a voice that is louder than its own (noticed 6 times of 6, silent after 0.5
 to 0.9 s; at the same loudness 4 of 6, quieter 0 of 6).
 
+## When it explains
+
+A big model writes `say 12 "…"` for each sentence, and `wait` when it is your turn. `Diver.says()` points at the thing
+and comes back when the sentence was said (`on_say`), or after the time that you need to read it. So the cursor follows
+the voice, and the next sentence is written meanwhile. `Diver.this()` tells the model what is under your mouse and what
+you marked. `Dive._wait_for_you()` goes on when the window has changed after you used the mouse or the keyboard.
+
+For the model on this Mac there are three questions: do you want an order done, a fact, or an explanation (`WANTS`, 239 of
+244 right)? All of the window, or one thing (`WHOLE`)? And then the sentences (`TEACH`), each with the number of a thing
+that is really there, because a grammar allows no other.
+
+## The guardian
+
+`Watch` calls `Angel.look()` when a window is at rest: after 1 s, after 5 s, then every 20 s. It asks nothing when nothing
+new stands there. `Meaning.trick()` asks twice. The first question takes about 0.1 to 0.5 s and says yes too often. After
+a yes, the model fills in a form (who, address, whom, what, why) and judges again. Only two times yes is a warning, once
+for each sender. Words of yours wait 0.04 s for the model, but 0.6 s while it reads a window, so the guardian never
+begins while you talk and stops between its two questions.
+
+Rules: it runs on this Mac or not at all, it touches nothing, it saves nothing, and its own trouble stops nothing else.
+A change of its rules needs both numbers again, the tricks that it sees and the false alarms. Two alarms too many, and
+people switch it off.
+
 ## A big model decides everything
 
 With a brain in the cloud (`Dive.small` is false), nothing is chosen by the small one. This is the way to improve
@@ -154,7 +179,11 @@ so orders never overlap. While the keys are held, only apps and sites open early
 of click.
 
 `Diver.glance()` starts from the look that was taken while you talked, when it is less than a second old and the window
-is still the same. A button is always checked again just before the press (`still_there()`).
+is still the same. A button is always checked again just before the press (`still_there()`). A web page that draws itself
+again has a new button with the same name: `Diver._where_it_is_now()` looks once more and takes that one, only in the
+same window, only when there is no doubt which one it is, and never after a question, because your yes was for the button
+that you saw. When it is really gone, the note begins with "not done". That matters: with the note "the screen changed",
+Claude took the press for done 12 times out of 12.
 
 From less than a second of sound, Whisper repeats the example that it was given ("Open Mail, open Mail…"). Hence
 `ENOUGH`, the two equal readings, and the check on `compression_ratio`. Do not remove one of them because the

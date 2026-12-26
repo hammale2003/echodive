@@ -9,14 +9,24 @@ nine", "make it Tuesday", "write to Ann that I am late" and "what time does it s
 import json
 import re
 
-from . import prompts
+from . import prompts, tricks
 from .gate import plain
-from .layout import LETTERS
+from .language import lines, parse
+from .layout import LETTERS, short
+from .screen import Element
 from .words import clock, counts_seconds, number, same_words
 
 DO_IT, ONLY_YES, NO, OTHER = "do it", "only yes", "no", "other"  # "yes" is enough: it only asks what matters
 WEAK_YES = 0.2
 _MEANINGS = 'root ::= "do it" | "only yes" | "no" | "other"'
+_WANTS = 'root ::= "do" | "tell" | "explain"'
+_MORE = r' ("\n" line){2,4}'
+_LINE = r"""line ::= "say " number " \"" [^"\\\n]+ "\""
+"""
+_FORM = r"""root ::= "FROM: " t "ADDRESS: " t "TO: " to "WANTS: " t "WHY: " t "TRICK: " ("yes" | "no")
+to ::= ("the owner" | "everybody" | "nobody") "\n"
+t ::= [^\n]{1,90} "\n"
+"""
 _YES_OR_NO = 'root ::= "yes" | "no"'
 _AMOUNT = '[+-]? [0-9]+ ("." [0-9]+)? "%"?'
 _TIME = '[+-]? [0-9]+ ":" [0-5][0-9] (":" [0-5][0-9])? | [0-9]+ "%"'
@@ -24,6 +34,7 @@ SLIDERS = 8  # more than that is the panel of a photo or a sound program
 LONG_TEXT = 3000  # characters that a small model can write again in a few seconds
 MOST_ALIKE = 10  # letters. A message that begins with as many letters of the order is the order itself
 MOST_TO_READ, ONE_ANSWER = 7000, 160  # characters of a window, and tokens of what it tells you about it
+MOST_THINGS, OF_ONE = 160, 300  # of a window that it explains, and characters of each of them
 MOST_WORDS = 60  # in one request. A longer one is a letter that you dictate, and that is one thing to do
 APP, FIND, DO = "APP", "FIND", "DO"
 _ONE_LETTER = r"[\u3040-\u30ff\u3400-\u9fff]"  # Chinese and Japanese are written without spaces
@@ -157,6 +168,44 @@ class Meaning:
         turns = prompts.turns(prompts.READ, prompts.READ_LIKE, question)
         answer = self.brain.ask(turns, "", prompts.AT_READ, most=ONE_ANSWER).text.strip()
         return "" if answer.lower().strip(" .") == prompts.NOTHING else answer
+
+    def wonders(self, said):
+        """Do you want to understand something, or to learn how it is done?"""
+        about = prompts.said_so(_sentence(said))
+        return self._ask(prompts.WANTS, about, prompts.AT_KINDS, _WANTS, most=3).text == prompts.EXPLAIN
+
+    def explain(self, said, screen, mouse=None, marked="", language=""):
+        """(thing, sentence about it), one after the other. `mouse`: its point, and `marked`: your words, because that
+        is what you mean by "this"."""
+        whole = self._yes(prompts.WHOLE, prompts.said_so(_sentence(said)), prompts.AT_READ) > 0.5
+        things, place = screen.things(MOST_THINGS), None
+        if not whole and (on := Element(0, "marked", marked) if marked else screen.thing_at(mouse)):
+            same = [n for n, e in enumerate(things, 1) if (e.role, e.label, e.rect) == (on.role, on.label, on.rect)]
+            things += [] if same else [on]
+            place = same[0] if same else len(things)
+        shown = [(e.role, short(e.label, OF_ONE), "" if e.secure else short(e.text or e.value, OF_ONE)) for e in things]
+        question = prompts.they_wonder(said, screen.app, screen.title, shown, whole, place, language)
+        numbers = " | ".join(f'"{n}"' for n in range(1, len(things) + 1))
+        shape = f"root ::= line{_MORE if whole else ''}\nnumber ::= {numbers}\n{_LINE}"
+        like = prompts.turns("", prompts.TEACH_LIKE, "")[1:-1]
+        for line in lines(self.brain.think(prompts.TEACH, question, shape, like=like)):
+            if (move := parse(line)) and move.id and move.id <= len(things):
+                yield things[move.id - 1], move.text
+
+    def trick(self, window, go_on=lambda: True):
+        """Notes about somebody in this window who tries to trick you, or an empty string. Such a warning must be right,
+        so the model has to say it twice, and the second time it writes down first who wants what. None: something more
+        important came in between."""
+        if self.brain.ask(tricks.first_question(window), _YES_OR_NO, None, most=2).text != "yes":
+            return ""
+        if not go_on():
+            return None
+        notes = self.brain.ask(tricks.second_question(window), _FORM, None, most=160).text
+        return notes if notes.endswith("TRICK: yes") and "\nTO: nobody" not in notes else ""
+
+    def warning(self, notes, language=""):
+        """What a friend would tell you then."""
+        return self.brain.ask(tricks.third_question(notes, language), "", None, most=120).text.strip()
 
     def _yes(self, rules, about, slot):
         """How likely a yes is."""

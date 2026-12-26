@@ -143,6 +143,16 @@ def quiet_room(app, monkeypatch):
     return app
 
 
+def test_a_single_order_is_told_once(app, capsys):
+    app.diver.todo = ["open Notes"]
+    app._step_done("open Notes", True)
+    assert capsys.readouterr().out == ""  # the result says it: "Opened: Notes"
+    app._step_done("open Notes", False)
+    app.diver.todo = ["open Notes", "write hello"]
+    app._step_done("open Notes", True)
+    assert capsys.readouterr().out == "Not done: open Notes\nDone: open Notes\n"
+
+
 def test_it_says_what_you_asked_to_know(quiet_room):
     app = quiet_room
     app.diver.on_answer("It is by Blender. And it", False)
@@ -485,7 +495,7 @@ def test_the_cursor_shows_that_it_hears_you_and_how_it_ended(live):
     app.live.say("Il fait beau.")
     calm(app)
     assert app.halo.names()[-1] == "hide"  # nothing stays on the screen for what was not an order
-    app.diver.latest = types.SimpleNamespace(reached_goal=True, saw_nothing=False)
+    app.diver.latest = types.SimpleNamespace(reached_goal=True, saw_nothing=False, told=[], says="")
     app._show("Done: Send")
     assert app.halo.names()[-1] == "done"
     app.diver.latest.saw_nothing = True
@@ -516,6 +526,25 @@ def test_the_voice_of_a_video_does_not_move_the_cursor(live):
 
 def test_practice_mode_never_shows_a_green_check(live):
     live.cfg["mode"] = "practice"
-    live.diver.latest = types.SimpleNamespace(reached_goal=True, saw_nothing=False)
+    live.diver.latest = types.SimpleNamespace(reached_goal=True, saw_nothing=False, told=[], says="")
     live._show("would do: click Send")
     assert live.halo.names() == ["hide"]
+
+
+def test_your_guardian_warns_with_words_and_a_voice(app, monkeypatch):
+    said = []
+    monkeypatch.setattr(app.speaker, "say", lambda text, like="": said.append(text))
+    monkeypatch.setattr(app.ui.sounds, "in_a_call", lambda: False)
+    app._warns("Do not pay.")
+    assert ("warns", "Do not pay.") in app.halo.shown and said == ["Do not pay."] and app.result == "Do not pay."
+    monkeypatch.setattr(app.ui.sounds, "in_a_call", lambda: True)  # the others need not hear it
+    app._warns("Do not sign in.")
+    assert app.halo.shown[-1] == ("warns", "Do not sign in.") and said == ["Do not pay."]
+
+
+def test_your_guardian_can_be_sent_away(app):
+    settings = {i.title: i for i in app.items["Settings"].values()}
+    item = settings[app.ui.GUARD]
+    assert item.state and app.cfg["guard"]
+    item.press()
+    assert not item.state and not app.cfg["guard"] and app.saved[-1][:2] == ("guard", False)

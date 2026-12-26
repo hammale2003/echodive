@@ -53,7 +53,7 @@ class Ready:
     words that you then change."""
 
     def __init__(self, spare=2):
-        self.lock, self.command, self.programs, self.folder, self.spare = threading.Lock(), None, [], None, spare
+        self.lock, self.command, self.programs, self.folder, self.spare = threading.RLock(), None, [], None, spare
 
     def prepare(self, command):
         with self.lock:
@@ -86,7 +86,8 @@ class Ready:
         exe = find(command[0])
         if not exe:
             raise BrainError(f"{command[0]} is not installed.")
-        self.folder = self.folder or tempfile.TemporaryDirectory()  # an empty one, so it has nothing to read
+        with self.lock:  # or two that start at once make two folders, and the first one is gone at once
+            self.folder = self.folder or tempfile.TemporaryDirectory()  # an empty one, so it has nothing to read
         pipe = subprocess.PIPE
         return subprocess.Popen(
             [exe, *command[1:]], stdin=pipe, stdout=pipe, stderr=subprocess.STDOUT, text=True,
@@ -209,7 +210,8 @@ class CommandBrain:
                 if event.get("type") == "result":
                     over = True
                     if event.get("is_error"):
-                        raise BrainError(explain(self.name, self.kind, str(event.get("result"))))
+                        why = event.get("result") or "\n".join(map(str, event.get("errors") or [event.get("subtype")]))
+                        raise BrainError(explain(self.name, self.kind, str(why)))
                     if not wrote:
                         yield str(event.get("result") or "")
                     break

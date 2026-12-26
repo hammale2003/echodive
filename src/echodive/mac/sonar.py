@@ -199,6 +199,8 @@ class Sonar:
             text = ax.clean(a.get("AXValue"), 120) or ax.label(a)
             if text and len(screen.texts) < MAX_TEXTS:
                 screen.texts.append(text)
+                if box:
+                    screen.spots.setdefault(text, box)
         if role == "AXWebArea" and screen.browser and not screen.page:  # the outer one comes first
             screen.page = str(a.get("AXURL") or "")
         page = role == "AXWebArea" and a.get("AXFocused") and ax.can_put(el, "AXValue")  # a mail that you write

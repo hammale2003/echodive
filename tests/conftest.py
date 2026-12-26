@@ -25,6 +25,11 @@ def nobody_waits(monkeypatch):
     monkeypatch.setattr("echodive.core.diver.ANSWERS", {})
     monkeypatch.setattr("echodive.core.diver.STILL", 0.05)
     monkeypatch.setattr("echodive.core.diver.APPEARS", 0.2)
+    monkeypatch.setattr("echodive.core.diver.READING", 0)
+    monkeypatch.setattr("echodive.core.diver.READS", 1e9)
+    monkeypatch.setattr("echodive.core.diver.TALKS", 1e9)
+    monkeypatch.setattr("echodive.core.diver.RESTS", 0)
+    monkeypatch.setattr("echodive.core.diver.LOOKS_AGAIN", 0)
 
 
 @pytest.fixture(autouse=True)

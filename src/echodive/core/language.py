@@ -7,9 +7,24 @@ from dataclasses import dataclass
 from .screen import FIELDS
 
 SAYS = ("ask", "done", "end", "nothing")  # words for Echodive itself: they touch nothing
+EXPLAINS = "say"  # one sentence out loud, while the cursor is on what it is about
 PRESSES = ("click", "double", "right")
 AT_ONCE = ("open", "quit")  # an app by its name: that needs no look at the window
-VERBS = {*PRESSES, *AT_ONCE, "drag", "set", "type", "replace", "press", "scroll", "show", "read", "wait", *SAYS}
+VERBS = {
+    *PRESSES,
+    *AT_ONCE,
+    "drag",
+    "set",
+    "type",
+    "replace",
+    "press",
+    "scroll",
+    "show",
+    "read",
+    "wait",
+    EXPLAINS,
+    *SAYS,
+}
 QUITS = "cmd+q"
 _ALIKE = {"command": "cmd", "option": "alt", "opt": "alt", "control": "ctrl", "return": "enter", "backspace": "delete",
           "esc": "escape"}  # fmt: skip
@@ -46,7 +61,7 @@ class Move:
         if self.top:
             parts.append("top")
         if self.text:
-            parts.append(_quoted(self.text) if self.verb == "type" or self.verb in SAYS else self.text)
+            parts.append(_quoted(self.text) if self.verb in ("type", EXPLAINS, *SAYS) else self.text)
         return " ".join(parts)
 
 
@@ -96,6 +111,8 @@ def _parse(verb, rest):
         return _drag(rest)
     if verb in (*PRESSES, "show"):
         return _press(verb, rest)
+    if verb == EXPLAINS:
+        return _say(rest)
     if verb == "set":
         m = re.fullmatch(rf"{_NUMBER}(?: to)? \"?({AMOUNT})\"?", rest)
         return Move(verb, int(m[1]), m[2]) if m else None
@@ -149,6 +166,14 @@ def _press(verb, rest):
     if name and not re.fullmatch(_NAMED, name):
         return None
     return Move(verb, **where, proof=name[1:-1])
+
+
+def _say(rest):
+    """say 12 "Here you pay.", say @412,300 "This is the moon." or say "It is a letter." """
+    m = re.fullmatch(rf"(?:(?:{_SPOT}|{_NUMBER})[,:]?\s*(?:{_QUOTE}\s+)?)?({_QUOTE})", rest, re.S)
+    if not m or not (text := _unquote(m[4]).strip()):
+        return None
+    return Move(EXPLAINS, m[3] and int(m[3]), text, spot=(int(m[1]), int(m[2])) if m[1] else None)
 
 
 def _drag(rest):

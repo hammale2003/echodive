@@ -11,13 +11,14 @@ from ..brains import engine
 from ..brains.command import READY
 from ..config import HOME, ConfigError, load, remember
 from ..core import prompts
+from ..core.angel import Angel
 from ..core.choose import NOT_FOR_US
 from ..core.diver import Diver
 from ..core.spoken import heard
 from ..core.talk import NEEDS_NAME, NOT_AN_ORDER, Talk
 from ..links import bridge
 from ..links.phone import Phone, qr
-from ..mac import apps, ax, dialogs, eyes, permission, sounds
+from ..mac import apps, ax, dialogs, eyes, permission, sounds, speech
 from ..mac.hands import MacHands
 from ..mac.listener import Listener
 from ..mac.speech import Speaker
@@ -34,6 +35,7 @@ HOW_TO_TALK = "Click the round button and talk: open Notes, create a note, and w
 OFF = "Echodive is off. Click the round button and talk."
 TEACH, FINISH = "Teach by showing", "Finish the lesson"
 SEE = "Look at the window as a picture too"
+GUARD = "Warn me of tricks and fake messages"
 ALLOW_PICTURES = "Echodive reads the text of your windows. To let it see pictures, drawings and videos too: "
 BY_ITSELF = "Choose by itself"
 TALKS = {"Answers and questions": "answers", "Everything": "everything", "Never": "never"}
@@ -53,7 +55,13 @@ class App(rumps.App):
         self.hands = MacHands(self.cfg, self.halo)
         self.hands.card = Card()
         self.diver = Diver(self.cfg, self.hands)
-        self.watch = Watch(self.diver, self.hands)
+        self.angel = Angel(
+            self.diver,
+            self._warns,
+            language=lambda: self.hands.language(self.heard) or speech.yours(),
+            talking=lambda: self.watch.talking,
+        )
+        self.watch = Watch(self.diver, self.hands, self.angel.look)
         self.voice = load_voice(self.cfg)
         if self.voice:
             self.voice.names = self._names
@@ -70,7 +78,7 @@ class App(rumps.App):
         self.hushed = None  # gives the sound of the Mac back
         self.speaker = Speaker()
         self.diver.on_step, self.diver.on_result = self._step_done, self._show
-        self.diver.on_answer, self.diver.on_question = self._answers, self._asks
+        self.diver.on_answer, self.diver.on_question, self.diver.on_say = self._answers, self._asks, self._says
         self._build_menu()
         self.listener = Listener(self.shortcut, self.hands.activity)
         self.ready = ax.trusted(prompt=True) and self.listener.start()
@@ -139,6 +147,8 @@ class App(rumps.App):
         self.live_item = item(LIVE, callback=self.flip_live)
         see_item = item(SEE, callback=self.flip_see)
         see_item.state = self.cfg["see"] and eyes.allowed()
+        guard_item = item(GUARD, callback=self.flip_guard)
+        guard_item.state = self.cfg["guard"]
         settings = item("Settings")
         settings.update([
             self._brains("Driver", "brain", []),
@@ -146,6 +156,7 @@ class App(rumps.App):
             self._model_files(),
             self._what_it_says(),
             see_item,
+            guard_item,
             item("Open my logbook", callback=lambda _: subprocess.Popen(["open", str(HOME)])),
         ])  # fmt: skip
         self.menu = [
@@ -257,6 +268,11 @@ class App(rumps.App):
         if self.cfg["see"] and not item.state:
             self.result = ALLOW_PICTURES + permission.how_to_see()
 
+    def flip_guard(self, item):
+        self.cfg["guard"] = not self.cfg["guard"]
+        self._save("guard", self.cfg["guard"])
+        item.state = self.cfg["guard"]
+
     def flip_phone(self, item):
         try:
             if self.phone.on:
@@ -308,7 +324,8 @@ class App(rumps.App):
             print(text, flush=True)
             if not (self.live and self.pill):  # you are looking at the pill already
                 dialogs.notify(text)
-            if self.cfg["talk"] == "everything" and self._may_talk() and text != self.speaker.given:
+            said = text == self.speaker.given or self.diver.latest and text == self.diver.latest.says
+            if self.cfg["talk"] == "everything" and self._may_talk() and not said:
                 self.speaker.say(text.splitlines()[0], self.heard)
 
     def _now(self, on, status):
@@ -440,7 +457,7 @@ class App(rumps.App):
         last = self.diver.latest
         if not self.halo:
             return
-        if not last or result in NOT_FOR_US or not self.diver.acting or last.saw_nothing:
+        if not last or result in NOT_FOR_US or not self.diver.acting or last.saw_nothing or last.told:
             self.halo.hide()
         elif last.reached_goal:
             self.halo.done()
@@ -463,6 +480,23 @@ class App(rumps.App):
         if self.speaker.given and text.startswith(self.speaker.given) or self._may_talk():
             self.speaker.follow(text, self.heard, over)
 
+    def _says(self, text):
+        """One sentence of an explanation. What comes back tells how far it is: True while it is being said, False when
+        it is over, and None when you talked over it. Nothing comes back when it has to be read."""
+        if not self._may_talk():
+            return None
+        self.speaker.say(text, self.heard)
+        return lambda: self.speaker.busy if self.speaker.given else None
+
+    def _warns(self, text):
+        """Your guardian saw somebody who tries to trick you."""
+        print("Careful:", text, flush=True)
+        self.result = text
+        if self.halo:
+            self.halo.warns(text)
+        if self._may_talk():
+            self.speaker.say(text, self.heard)
+
     def _asks(self, question):
         """A question of Echodive itself, when you are talking anyway. None: it was answered."""
         if question is None:
@@ -471,7 +505,9 @@ class App(rumps.App):
             self.speaker.say(question.short.rstrip("?") + "?", question.short)
 
     def _step_done(self, step, good):
-        print(f"{'Done' if good else 'Not done'}: {step}", flush=True)
+        """One step of several. For a single one, the result says it all."""
+        if not good or len(self.diver.todo or []) > 1:
+            print(f"{'Done' if good else 'Not done'}: {step}", flush=True)
 
     # hands-free
     def flip_live(self, _=None):
