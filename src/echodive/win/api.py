@@ -139,8 +139,8 @@ ON_TOP, ASIDE = 0x8, 0x80 | 0x8000000 | 0x20  # styles: above all others, and a 
 CLOAKED, AS_SEEN, CORNERS = 14, 9, 33  # hidden although it says that it is there, its edges without the shadow, ...
 SMALLEST, AN_ICON = 10, 60  # pixels of a menu, and of a window that you can work in
 CLOSE, RESTORE = 0x10, 9
-TEXT, LENGTH, MARKED, MARK, COMES_INTO_VIEW = 0xD, 0xE, 0xB0, 0xB1, 0xB7  # what a field is asked
-ANSWERS = 500  # milliseconds that it has for an answer
+TEXT, LENGTH, MARKED, MARK, COMES_INTO_VIEW, PUT = 0xD, 0xE, 0xB0, 0xB1, 0xB7, 0xC2  # what a field is asked
+ANSWERS, TAKES_IN = 500, 5000  # milliseconds that it has for an answer, and for a long text
 IN_FRONT = 0.8  # seconds that a window may need to come to the front
 KEY, MOUSE = 1, 0  # kinds of input
 FAR, UP, A_LETTER = 0x1, 0x2, 0x4  # of a key: with the arrows and not with the numbers, let go, and no key but a letter
@@ -305,10 +305,10 @@ def has_lines(field):
     return bool(user32.GetWindowLongW(field, -16) & 0x4)
 
 
-def _asks(field, what, size=0, answer=None):
+def _asks(field, what, size=0, answer=None, within=ANSWERS):
     """The number that it answers, or None when its program does not answer in time."""
     got = ctypes.c_size_t()
-    return got.value if user32.SendMessageTimeoutW(field, what, size, answer, 0x2, ANSWERS, byref(got)) else None
+    return got.value if user32.SendMessageTimeoutW(field, what, size, answer, 0x2, within, byref(got)) else None
 
 
 def is_field(window):
@@ -335,6 +335,19 @@ def marked_in(field):
 def mark_in(field, first, last):
     _asks(field, MARK, first, ctypes.c_void_p(last))
     _asks(field, COMES_INTO_VIEW)
+
+
+def is_rich(window):
+    """Is it a field with colors and pictures, such as that of the Notepad in Windows 11?"""
+    return bool(window) and "richedit" in kind_of(window).lower()
+
+
+def put_in(field, text):
+    """Write this where its cursor is, in place of what is marked. ctrl+z takes it away again. False when its program
+    does not answer."""
+    done = _asks(field, PUT, 1, ctypes.c_wchar_p(text.replace("\n", "\r\n")), TAKES_IN)
+    _asks(field, COMES_INTO_VIEW)
+    return done is not None
 
 
 def to_front(window):

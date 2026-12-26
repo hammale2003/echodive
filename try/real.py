@@ -185,13 +185,18 @@ def no_first_start():
 
 def no_linux():
     """This machine opens a window of Linux by itself, a while after somebody signed in, and it stands in front."""
+    told = False
     while True:
         for a in api.windows():
             if a.title.lower().endswith("wsl.exe"):
-                api.close(a.id)
-                subprocess.run(["taskkill", "/f", "/im", "wsl.exe"], capture_output=True)
-                print("(a window of Linux came by itself, and is closed again)", flush=True)
-        time.sleep(0.2)
+                api.user32.ShowWindow(a.id, 6)  # small, and the window that was in front is in front again
+                print("(a window of Linux came by itself, and is small now)", flush=True)
+                if not told:
+                    told = True
+                    ask = "Get-CimInstance Win32_Process | Where-Object {$_.Name -like '*wsl*' -or $_.ProcessId -in (Get-CimInstance Win32_Process -Filter \"Name='wsl.exe'\").ParentProcessId} | Select-Object ProcessId,ParentProcessId,CommandLine,Name | ConvertTo-Json -Compress"
+                    r = subprocess.run(["powershell", "-NoProfile", "-Command", ask], capture_output=True, text=True)
+                    print("(who opened it:", (r.stdout or r.stderr).strip()[:900], ")", flush=True)
+        time.sleep(0.1)
 
 
 def policy(where, **values):
@@ -294,174 +299,91 @@ def notepad():
 
 
 def letters():
-    """Which way to write never mixes up the letters, also when the machine is busy?"""
-    import ctypes
+    """Does every letter arrive? The same text many times in each field, also while the machine is busy. The page says in
+    its title how many letters it got, so a field that only tells it late is not taken for one that lost some."""
+    from echodive.win import hands as how
 
     words = "Bonjour, ça marche : é à ç € 123 Zweite Zeile, 你好 😀 fin"
-    part("the field of Notepad")
-    tries("open Notepad", hands.open, "Notepad")
-    mine = until(lambda: next((a.id for a in api.windows() if apps.own_name(a) == "Notepad"), 0))
-    for _ in range(20):  # the window of Linux may come in between
-        api.to_front(mine)
-        screen = see("Notepad", show=False)
-        area = find(screen, role="textarea")
-        if screen.app == "Notepad" and area is not None:
-            break
-        time.sleep(0.5)
-    node = uia.again(area.ref)
-    field = node.window
-    print("the field:", field, api.kind_of(field), node.toolkit, "fixed", node.fixed, sorted(node.can))
-    ask = lambda what, size=0, more=None: api._asks(field, what, size, more)  # noqa: E731
-    said = lambda: api.written_in(field, 9999)  # noqa: E731
-    put = lambda text: ask(0xC2, 1, ctypes.c_wchar_p(text))  # noqa: E731
 
-    def as_now(text, size=16, pause=0.01):
-        for at in range(0, len(text), size):
-            api.write(text[at : at + size])
-            time.sleep(pause)
-
-    def until_there(text):
-        for letter in text:
-            before, end = ask(api.LENGTH), time.monotonic() + 0.5
-            api.write(letter)
-            while ask(api.LENGTH) == before and time.monotonic() < end:
-                time.sleep(0.001)
-
-    def as_messages(text):
-        units = text.encode("utf-16-le")
-        for at in range(0, len(units), 2):
-            ask(0x102, int.from_bytes(units[at : at + 2], "little"), 1)
-
-    def as_value(text):
-        way = uia._way(uia.again(area.ref), "Value")
-        way.SetValue(text)
-
-    def empty():
-        api.mark_in(field, 0, -1)
-        put("")
-        if not until(lambda: ask(api.LENGTH) == 0, 0.5):
-            hands.press(screen, "ctrl+a")
-            hands.press(screen, "delete")
-            until(lambda: ask(api.LENGTH) == 0, 3)
-
-    def once(way):
-        if not api.is_on_top(mine):
-            print("  (another window was in front)")
-            api.to_front(mine)
-            time.sleep(0.3)
-        empty()
-        start, last, right = time.perf_counter(), None, 0
-        try:
-            way(words)
-        except Exception as e:
-            return f"{type(e).__name__}: {e}"[:120], 0, 0
-        wrote, since = time.perf_counter() - start, time.monotonic()
-        while time.monotonic() - since < 0.4 and time.perf_counter() - start < 9:
-            now = said()
-            if now != last:
-                last, since = now, time.monotonic()
-                right = time.perf_counter() - start
-            time.sleep(0.003)
-        return last, wrote * 1000, right * 1000
-
-    ways = {
-        "as now, 16 at once": as_now, "1 at once, no pause": lambda t: as_now(t, 1, 0),
-        "1 at once, 5 ms": lambda t: as_now(t, 1, 0.005), "1 at once, 15 ms": lambda t: as_now(t, 1, 0.015),
-        "1, until it is there": until_there, "one message": put, "a message for each": as_messages, "its value": as_value,
-    }  # fmt: skip
-    hands._go_in(screen, area)
-
-    def rounds(title, busy, does):
-        burn = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(busy * (os.cpu_count() + 1))]
-        time.sleep(0.5 * busy)
-        try:
-            does(f"{title}, {'busy' if busy else 'calm'}")
-        finally:
+    def many(title, screen, el, count=20, empty=False, size=16):
+        """Calm first, then busy."""
+        now = lambda: uia.text(uia.again(el.ref))  # noqa: E731
+        for busy in (0, 1):
+            burn = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(busy * (os.cpu_count() + 1))]
+            time.sleep(0.5 * busy)
+            wrong, took, how.AT_ONCE = 0, [], size
+            for n in range(count):
+                for again in range(4):  # the window of Linux may come in between
+                    try:
+                        if not api.is_on_top(screen.window.id):
+                            api.to_front(screen.window.id)
+                        if empty:
+                            hands.replace(screen, el, "", "")
+                        start = time.perf_counter()
+                        hands.type(screen, el, words)
+                        took.append((time.perf_counter() - start) * 1000)
+                        break
+                    except RuntimeError as e:
+                        print(f"   {title} {n}: {e}", flush=True)
+                        time.sleep(0.7)
+                end = time.monotonic() + 1.5
+                while now() != words and time.monotonic() < end:
+                    time.sleep(0.01)
+                if (said := now()) != words:
+                    wrong += 1
+                    titled = api.front().title
+                    time.sleep(2.5)
+                    print(f"   {title} {n} WRONG: {said!r}\n      2.5 s later: {now()!r}\n      the window is called "
+                          f"{titled!r}, then {api.front().title!r}, and the text has {len(words)} letters")
             for program in burn:
                 program.kill()
+            how.AT_ONCE = 16
+            good(not wrong, f"{title}, {'busy' if busy else 'calm'}: {count - wrong} of {count} right, "
+                            f"{sorted(took)[len(took) // 2]:.0f} ms each")  # fmt: skip
 
-    def all_ways(title):
-        for name, way in ways.items():
-            got = [once(way) for _ in range(4)]
-            bad = [text for text, *_ in got if text != words]
-            times = " ".join(f"{wrote:.0f}/{right:.0f}" for _, wrote, right in got)
-            print(f"{title:24} {name:22} {4 - len(bad)} of 4 right, ms sent/there: {times}", bad[:2] or "", flush=True)
-
-    part("ways to write in Notepad")
-    for busy in (0, 1):
-        rounds("Notepad", busy, all_ways)
-    part("what a message does")
-    empty()
-    put("one ")
-    print("put:", repr(said()), "| Windows says:", repr(uia.text(uia.again(area.ref))), "| title:", api.front().title)
-    hands.press(screen, "ctrl+z")
-    time.sleep(0.4)
-    print("after ctrl+z:", repr(said()))
-    for line in ("one\rtwo", "one\ntwo", "one\r\ntwo"):
-        empty()
-        put(line)
-        print(repr(line), "becomes", repr(said()), repr(uia.text(uia.again(area.ref))))
-    for wait in (0, 0.02):
-        empty()
-        put("one")
-        api.press(__import__("echodive.win.keys", fromlist=["find"]).find("enter"))
-        time.sleep(wait)
-        put("two")
-        time.sleep(0.4)
-        print(f"one, Enter, {wait} s, two:", repr(said()))
-    api.mark_in(field, 0x7FFFFFFF, 0x7FFFFFFF)
-    put("!")
-    print("to the end:", repr(said()), "marked:", api.marked_in(field))
-    empty()
-    with __import__("contextlib").suppress(RuntimeError):
-        hands.quit("Notepad")
-
-    def other(title, screen, el):
-        def does(name):
-            bad, took = [], []
-            for _ in range(5):
-                start = time.perf_counter()
-                try:
-                    hands.type(screen, el, words)
-                except RuntimeError as e:
-                    print("  ", e)
-                took.append((time.perf_counter() - start) * 1000)
-                until(lambda: uia.text(uia.again(el.ref)) == words, 2)
-                if (now := uia.text(uia.again(el.ref))) != words:
-                    bad.append(now)
-            print(f"{name:24} {5 - len(bad)} of 5 right, ms: {' '.join(f'{t:.0f}' for t in took)}", bad[:2] or "", flush=True)
-
-        for busy in (0, 1):
-            rounds(title, busy, does)
-
-    part("other fields, as now")
+    part("Notepad")
+    hands.open("Notepad")
+    for _ in range(20):
+        screen = hands.look()
+        if screen.app == "Notepad" and (area := find(screen, role="textarea")):
+            break
+        time.sleep(0.5)
+    print(area.line(), api.kind_of(area.ref.window))
+    many("Notepad", screen, area, empty=True)
+    hands.replace(screen, area, "", "")
+    print("quit:", hands.quit("Notepad"))
+    part("the window Run")
     hands.press(hands.look(), "win+r")
     time.sleep(1)
     screen = see("the window Run", show=False)
     if one := find(screen, role="textfield") or next((e for e in screen.elements if e.role in ("combobox", "searchfield")), None):
-        print(one.line(), api.kind_of(one.ref.window) if one.ref.window else "")
-        other("Run", screen, one)
+        many("Run", screen, one)
     hands.press(screen, "escape")
+    part("the settings")
     hands.open("Settings")
     hands.settle()
     time.sleep(2)
     screen = see("the settings", show=False)
     if one := find(screen, role="searchfield") or find(screen, role="textfield"):
-        print(one.line(), one.ref.toolkit)
-        other("Settings", screen, one)
+        many("Settings", screen, one)
     hands.quit("Settings")
+    part("a page in Edge")
     root = os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")
     exe = next(p for p in (rf"{root}\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p))
     policy(r"Microsoft\Edge", HideFirstRunExperience=1)
-    subprocess.Popen([exe, (Path(__file__).parent / "page.html").resolve().as_uri()])
+    subprocess.Popen([exe, (Path(__file__).parent / "page.html").resolve().as_uri() + "?count"])
     until(lambda: (a := api.front()) and "Test page" in a.title, 40)
     hands.look()
     time.sleep(2)
     screen = see("the page", show=False)
-    for name in ("Name", "Chat", "Address and search bar"):
-        if one := find(screen, name, "textarea") or find(screen, name, "textfield"):
-            other(f"Edge {name[:7]}", screen, one)
-            hands.replace(screen, one, "", "")
+    name = find(screen, "Name", "textfield")
+    many("Edge Name", screen, name, 40)
+    many("Edge Name, 4 at once", screen, name, 40, size=4)
+    many("Edge Name, 1 at once", screen, name, 10, size=1)
+    if one := find(screen, "Chat", "textarea"):
+        many("Edge Chat", screen, one, empty=True)
+    if one := find(screen, "Address and search bar"):
+        many("Edge address", screen, one)
 
 
 def browser(exe, *flags):

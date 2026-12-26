@@ -468,6 +468,38 @@ def test_after_a_correction_the_next_words_go_to_the_end(monkeypatch):
     assert pad.text == "all new"
 
 
+def test_the_new_notepad_gets_a_text_in_one_piece(monkeypatch):
+    """Letters that come fast get mixed up in there: "there" became "eeeee"."""
+    pad, pieces = Pad(monkeypatch, "Dear Sam"), []
+    monkeypatch.setattr(api, "kind_of", {5: "RichEditD2DPT", 6: "Edit"}.get)
+    monkeypatch.setattr(api, "put_in", lambda field, words: pieces.append((field, words)) or pad.write(words) or True)
+    pad.node.window = 5
+    pad.hands.type(pad.screen, pad.at, "\nsee you at 8\nAnn")
+    pad.hands.replace(pad.screen, pad.at, "at 8", "at 9")
+    assert pad.text == "Dear Sam\nsee you at 9\nAnn" and pad.pressed == ["ctrl+end"]
+    assert pieces == [(5, "\nsee you at 8\nAnn"), (5, "at 9")]
+    for window, fixed in ((6, False), (5, True)):  # an old one takes letters, and one to read only takes nothing
+        pad.node.window, pad.node.fixed = window, fixed
+        pad.hands.type(pad.screen, pad.at, "!")
+        assert len(pieces) == 2
+    pad.node.fixed = False
+    monkeypatch.setattr(api, "put_in", lambda field, words: False)
+    with pytest.raises(RuntimeError, match="does not answer"):
+        pad.hands.type(pad.screen, pad.at, "more")
+
+
+def test_a_piece_for_a_rich_field(monkeypatch):
+    got = []
+
+    def asks(field, what, size=0, answer=None, within=0):
+        got.append((what, size, answer and answer.value))
+        return None if field == 8 else 0
+
+    monkeypatch.setattr(api, "_asks", asks)
+    assert api.put_in(5, "one\ntwo") and got[0] == (api.PUT, 1, "one\r\ntwo")  # 1: ctrl+z takes it away again
+    assert not api.put_in(8, "one")
+
+
 def test_where_you_put_the_cursor_yourself_it_stays(monkeypatch):
     pad = Pad(monkeypatch, "one  three")
     pad.focused, pad.start, pad.end = True, 4, 4

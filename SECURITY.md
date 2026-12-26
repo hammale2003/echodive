@@ -90,6 +90,16 @@ Echodive can click and type on your Mac. Treat it like a person sitting at your 
 - A model that Echodive starts itself listens on this Mac only and wants a key that changes each time.
   Keys of services are kept in your Keychain.
 
+**On Windows** the same gate checks every move. What is different:
+
+- Windows does not tell what a shortcut does, so one that Echodive does not know asks first.
+- It asks before it writes where a program can be started: the window Run, the Start menu, the address of a folder. It
+  also asks before it closes a terminal, because Windows does not say what still runs in it.
+- Other programs reach it through a port that only this PC can use, and only with the secret in `~/.echodive/link.json`,
+  a file in your own folder. Keys of services are kept in the Credential Manager.
+- Its bar is never on the pictures that a brain gets.
+- There is no voice, no guardian and no phone remote yet, so nothing of what is said about them here applies.
+
 **What does not**
 
 - The gate judges the name of a button, not what it does. Without a model on this Mac, it only knows English and French.

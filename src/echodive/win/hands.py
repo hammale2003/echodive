@@ -44,6 +44,7 @@ class WinHands:
         self.before = None  # signs of the window just before the last press
         self.stopping = threading.Event()  # that of the move under way
         self.clicked, self.marked = None, False  # what we clicked last, and is all the text in a field marked
+        self.rich = 0  # the field that we are in, when it takes a whole text better than letters
 
     # eyes
     def look(self):
@@ -338,6 +339,7 @@ class WinHands:
         focused = uia.focused()
         if focused is not None and focused.secret:
             raise RuntimeError("a password field has the focus")
+        self.rich = focused.window if focused and api.is_rich(focused.window) and uia.can_write(focused) else 0
         return there
 
     def _place(self, screen, el, text, kept, top=False):
@@ -363,6 +365,10 @@ class WinHands:
         lines = uia.flat(text).split("\n")
         if el.role in ONE_LINE:
             lines = [" ".join(line.strip() for line in lines if line.strip())] if len(lines) > 1 else lines
+        if self.rich:  # the Notepad of Windows 11 mixes up letters that come as fast as ours
+            if not api.put_in(self.rich, "\n".join(lines)):
+                raise RuntimeError("the app does not answer")
+            return self._pressed()
         for n, line in enumerate(lines):
             if n:
                 self.press(screen, _new_line(screen, el))

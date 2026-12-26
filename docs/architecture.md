@@ -2,7 +2,7 @@
 
 ```
 src/echodive/
-  core/       the harness, no macOS and no model code
+  core/       the harness, no macOS, no Windows and no model code
     screen.py     Screen and Element, and how they become text
     picture.py    a picture of the window, which point of the screen each of its points is, and did it change, or one
                   button of it
@@ -37,6 +37,11 @@ src/echodive/
               listener.py, chords.py (shortcuts), witness.py (watches a lesson),
               dialogs.py (a window with a question, when there is no card or when you have to write something),
               sounds.py (does another app play sound, or is there a call; mutes the Mac while you hold the keys)
+  win/        the same for Windows: api.py (windows, keys and the mouse), uia.py (what a window says about itself),
+              sonar.py (the map), eyes.py (the picture), hands.py, keys.py (which key is which),
+              apps.py (every app, also by its name in your language), computer.py (what else Windows is asked for),
+              bar.py (where you write, and where the questions come), app.py, check.py
+  system.py   a Mac or a PC: what has another name there, and what its keys do
   links/      bridge.py (local socket), mcp_server.py, phone.py + phone.html (remote)
   ui/         app.py (menu bar), overlay.py (the cursor and the pill), motion.py (how the cursor flies),
               card.py (a question with two buttons, and the app in front stays there),

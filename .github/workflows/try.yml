@@ -9,9 +9,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        os: [windows-latest, windows-11-arm]
+        part: [notepad, edge, files, settings, bar, letters]
         include:
-          - {os: windows-latest, part: letters}
-          - {os: windows-11-arm, part: letters}
+          - {os: windows-latest, part: firefox}
+          - {os: windows-latest, part: claude}
     name: ${{ matrix.part }} ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
@@ -85,7 +87,6 @@ jobs:
           git add -A && git commit -q --allow-empty -m "pictures of the test"
           git push -q -f https://x-access-token:${{ github.token }}@github.com/${{ github.repository }} HEAD:try/pictures-${{ matrix.os }}-model
   person:
-    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -119,7 +120,6 @@ jobs:
           git add -A && git commit -q --allow-empty -m "pictures of the test"
           git push -q -f https://x-access-token:${{ github.token }}@github.com/${{ github.repository }} HEAD:try/pictures-${{ matrix.os }}-person
   suite:
-    if: false
     runs-on: windows-latest
     timeout-minutes: 15
     env:
