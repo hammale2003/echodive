@@ -87,6 +87,13 @@ class Recognizer:
         return {"en": 0.4}
 
 
+def language_name(text):
+    reader = Recognizer()
+    reader.processString_(text)
+    ((code, chance),) = reader.languageHypothesesWithMaximum_(1).items()
+    return {"fr": "French", "en": "English"}[code] if chance > 0.8 else ""
+
+
 CLASSES = {
     "AVSpeechSynthesizer": Synthesizer,
     "AVSpeechUtterance": Utterance,

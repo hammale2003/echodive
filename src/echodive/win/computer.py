@@ -1,6 +1,8 @@
-"""What only Windows itself can tell or keep: its memory, whether a program still runs, and your keys."""
+"""What only Windows itself can tell or keep: its memory, whether a program still runs, your keys, and which language a
+text is in."""
 
 import ctypes
+import functools
 from ctypes import wintypes
 
 MAY_WAIT, MAY_ASK, WAITING, NOT_YOURS = 0x100000, 0x1000, 0x102, 5
@@ -22,8 +24,64 @@ class _Entry(ctypes.Structure):
     ]  # fmt: skip
 
 
+class _Id(ctypes.Structure):
+    _fields_ = [("a", wintypes.DWORD), ("b", wintypes.WORD), ("c", wintypes.WORD), ("d", ctypes.c_ubyte * 8)]
+
+
+class _Wanted(ctypes.Structure):
+    """Which of its services Windows should find for us."""
+
+    _fields_ = [
+        ("size", ctypes.c_size_t),
+        *((name, wintypes.LPWSTR) for name in ("category", "input", "output", "from_", "to", "script", "into")),
+        ("id", ctypes.POINTER(_Id)), ("bits", ctypes.c_uint),
+    ]  # fmt: skip
+
+
+class _Part(ctypes.Structure):
+    _fields_ = [
+        ("start", wintypes.DWORD), ("end", wintypes.DWORD), ("about", wintypes.LPWSTR), ("length", wintypes.DWORD),
+        ("data", ctypes.c_void_p), ("size", wintypes.DWORD), ("kind", wintypes.LPWSTR), ("ids", ctypes.c_void_p),
+        ("actions", wintypes.DWORD), ("names", ctypes.c_void_p),
+    ]  # fmt: skip
+
+
+class _Answer(ctypes.Structure):
+    _fields_ = [
+        ("size", ctypes.c_size_t), ("parts", ctypes.POINTER(_Part)), ("count", wintypes.DWORD),
+        ("service", ctypes.c_void_p), ("caller_size", wintypes.DWORD), ("caller", ctypes.c_void_p),
+        ("own_size", wintypes.DWORD), ("own", ctypes.c_void_p),
+    ]  # fmt: skip
+
+
+THE_LANGUAGE = _Id(0xCF7E00B1, 0x909B, 0x4D95, (ctypes.c_ubyte * 8)(0xA8, 0xF4, 0x61, 0x1F, 0x7C, 0x37, 0x77, 0x02))
+IN_ENGLISH = 0x1001  # the name of a language: "French", and not "français"
+
+
 def _dll(name):
     return ctypes.WinDLL(name, use_last_error=True)
+
+
+@functools.lru_cache(maxsize=1)
+def _reader():
+    """The part of Windows that knows languages. It works without the internet."""
+    reader, service, many = _dll("elscore"), ctypes.c_void_p(), wintypes.DWORD()
+    wanted = _Wanted(size=ctypes.sizeof(_Wanted), id=ctypes.pointer(THE_LANGUAGE))
+    reader.MappingGetServices(ctypes.byref(wanted), ctypes.byref(service), ctypes.byref(many))
+    return reader, service if many.value else None
+
+
+def language_name(text):
+    """ "French" for a French sentence, or an empty string when it is too short to tell."""
+    reader, service = _reader()
+    answer, code, name = _Answer(size=ctypes.sizeof(_Answer)), "", ctypes.create_unicode_buffer(100)
+    if service is None or reader.MappingRecognizeText(service, text, len(text), 0, None, ctypes.byref(answer)):
+        return ""
+    if answer.count and answer.parts[0].size:
+        code = ctypes.wstring_at(answer.parts[0].data, answer.parts[0].size // 2).partition("\0")[0]
+    reader.MappingFreePropertyBag(ctypes.byref(answer))
+    _dll("kernel32").GetLocaleInfoEx(code, IN_ENGLISH, name, 100) if code else None
+    return name.value
 
 
 def memory():

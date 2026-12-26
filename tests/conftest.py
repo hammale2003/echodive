@@ -1,4 +1,3 @@
-import contextlib
 import os
 import sys
 import tempfile
@@ -39,9 +38,11 @@ def nobody_waits(monkeypatch):
 @pytest.fixture(autouse=True)
 def silent(monkeypatch):
     """No test makes a sound."""
-    with contextlib.suppress(ImportError):
+    try:
         from echodive.mac import speech
-
+    except ImportError:  # a PC has no such voice
+        monkeypatch.setattr(PretendMac, "language", staticmethod(fake_voice.language_name))
+    else:
         monkeypatch.setattr(speech, "_classes", fake_voice.classes)
 
 

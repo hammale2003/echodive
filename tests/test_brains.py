@@ -6,6 +6,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from programs import program
 
 from echodive import bench, brains, config
 from echodive.brains import BrainError, command, openai
@@ -279,9 +280,7 @@ time.sleep(60)
 @pytest.fixture
 def claude(tmp_path, monkeypatch):
     log = tmp_path / "log"
-    exe = tmp_path / "claude"
-    exe.write_text(CLAUDE.format(python=sys.executable, log=str(log)))
-    exe.chmod(0o755)
+    program(tmp_path / "claude", CLAUDE.format(python=sys.executable, log=str(log).replace("\\", "/")))
     monkeypatch.setattr(command, "PATH", str(tmp_path))
     monkeypatch.setattr(command, "READY", command.Ready())
     yield brains.make({"brains": {"claude": {"kind": "claude"}}}, "claude"), log
@@ -380,9 +379,7 @@ with open(args[args.index("-o") + 1], "w") as f:
 
 
 def test_codex_gets_the_picture_as_a_file(tmp_path, monkeypatch):
-    exe = tmp_path / "codex"
-    exe.write_text(CODEX.format(python=sys.executable))
-    exe.chmod(0o755)
+    program(tmp_path / "codex", CODEX.format(python=sys.executable))
     monkeypatch.setattr(command, "PATH", str(tmp_path))
     brain = brains.make({"brains": {"codex": {"kind": "codex"}}}, "codex")
     assert "".join(brain.think("rules", "map", picture=SHOT)) == "saw a picture, read map"

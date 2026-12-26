@@ -9,6 +9,7 @@ import threading
 import time
 
 import pytest
+from programs import program, takes_no_space
 
 from echodive.brains import BrainError, engine, openai
 from echodive.brains.base import NoRoom
@@ -36,21 +37,20 @@ def model(folder, name, size=engine.SMALLEST):
     path = folder / f"{name}.gguf"
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "wb") as f:
-        f.truncate(size)  # takes no real space
+        takes_no_space(f)
+        f.truncate(size)
     return path
 
 
 @pytest.fixture
 def mac(tmp_path, monkeypatch):
     """A Mac with one Qwen, a program to run it, and no server open."""
-    program = tmp_path / "llama-server"
-    program.write_text(textwrap.dedent(SERVER).format(python=sys.executable))
-    program.chmod(0o755)
+    server = program(tmp_path / "llama-server", textwrap.dedent(SERVER).format(python=sys.executable))
     folder = tmp_path / "models"
     model(folder, "Qwen-small")
     real = engine.files
     monkeypatch.setattr(engine, "files", lambda: real([folder], room=10**10))
-    monkeypatch.setattr(engine, "program", lambda: str(program))
+    monkeypatch.setattr(engine, "program", lambda: str(server))
     monkeypatch.setattr(engine, "can_give", lambda: 100)
     monkeypatch.setattr(engine, "is_short", lambda: False)
     e = engine.Engine(tmp_path / "home")
