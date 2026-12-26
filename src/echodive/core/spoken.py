@@ -92,12 +92,12 @@ def closest(name, names, exact=False):
     """The one of these names that is meant, or None. Speech gives "note" for Notes and "teams" for Microsoft
     Teams."""
     said = plain(name).strip(" .!?")
-    wanted, known = bare(said), {plain(n): n for n in names}
-    wanted = _NAMES.get(wanted, wanted)
+    asked, known = bare(said), {plain(n): n for n in names}
+    wanted = _NAMES.get(asked, asked)
     if not wanted:
         return None
     joined = {re.sub(r"[ '’-]", "", k): n for k, n in known.items()}
-    for same in (wanted, said):  # both, for "Whats App"
+    for same in (wanted, said, asked):  # all of them, for "Whats App", and for "the settings" on a PC
         if found := known.get(same) or joined.get(re.sub(r"[ '’-]", "", same)):
             return found
     if exact:

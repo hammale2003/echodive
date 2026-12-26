@@ -4,6 +4,7 @@ import json
 import re
 from dataclasses import dataclass
 
+from .. import system
 from .screen import FIELDS
 
 SAYS = ("ask", "done", "end", "nothing")  # words for Echodive itself: they touch nothing
@@ -25,9 +26,6 @@ VERBS = {
     EXPLAINS,
     *SAYS,
 }
-QUITS = "cmd+q"
-_ALIKE = {"command": "cmd", "option": "alt", "opt": "alt", "control": "ctrl", "return": "enter", "backspace": "delete",
-          "esc": "escape"}  # fmt: skip
 _NAMED = r"\"[^\"]*\"|“[^”]*”|\([^)]*\)"  # models like to add the name: click 12 "Reply"
 _NUMBER = r"\[?(\d+)\]?"
 _SPOT = r"@?\(?(\d+) ?, ?(\d+)\)?"  # a point of the picture
@@ -67,7 +65,7 @@ class Move:
 
 def shortcut(keys):
     """One spelling for the same keys: "shift+command+d" is "cmd+shift+d"."""
-    *held, key = (_ALIKE.get(part, part) for part in keys.lower().split("+"))
+    *held, key = (system.HERE.alike.get(part, part) for part in keys.lower().split("+"))
     return "+".join([*sorted(held), key])
 
 
@@ -232,7 +230,6 @@ def words_only(chunks):
 
 
 YES_OR_NO = 'root ::= "yes" | "no"\n'
-KEYS = ("enter", "tab", "escape", "space", "delete", "up", "down", "left", "right", "pageup", "pagedown", "home", "end")
 
 
 def grammar(screen, tried=(), reached=False, most=4):
@@ -250,8 +247,8 @@ def grammar(screen, tried=(), reached=False, most=4):
     moves = ["press", "scroll", *AT_ONCE, "wait", "ask", "done"]
     rules = [
         r'press ::= "press " (named | (mod "+")+ (named | [a-z0-9,./=\[\]-]))',
-        'mod ::= "cmd" | "shift" | "ctrl" | "alt"',
-        "named ::= " + " | ".join(f'"{key}"' for key in KEYS if f"press {key}" not in tried),
+        "mod ::= " + " | ".join(f'"{key}"' for key in system.HERE.held),
+        "named ::= " + " | ".join(f'"{key}"' for key in system.HERE.keys if f"press {key}" not in tried),
         'scroll ::= "scroll " ("up" | "down")',
         *(rf'{verb} ::= "{verb} " [^"\n]+' for verb in AT_ONCE),
         'wait ::= "wait " [1-5]',

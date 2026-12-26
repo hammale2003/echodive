@@ -5,6 +5,8 @@ import time
 import pytest
 from fake_voice import Synthesizer, Voices, _voice
 
+pytest.importorskip("objc")  # the voice of macOS
+
 from echodive.core.echo import overlaps, without
 from echodive.core.question import Question
 from echodive.core.talk import SAY_IT, Talk

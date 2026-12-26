@@ -6,6 +6,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from programs import program
 
 from echodive import bench, brains, config
 from echodive.brains import BrainError, command, openai
@@ -257,8 +258,7 @@ def test_a_server_that_was_closed_is_found_again(server, monkeypatch):
 
 CLAUDE = """#!{python}
 import json, os, sys, time
-with open({log!r}, "a") as f:
-    f.write("started\\n")
+open(f"{log}-{{os.getpid()}}", "w").close()  # each has its own: two that add to one file at once lose a line on a PC
 question = json.loads(sys.stdin.readline())["message"]["content"]
 if not isinstance(question, str):
     parts = [part.get("text") or part["source"]["media_type"] + " " + part["source"]["data"] for part in question]
@@ -279,9 +279,7 @@ time.sleep(60)
 @pytest.fixture
 def claude(tmp_path, monkeypatch):
     log = tmp_path / "log"
-    exe = tmp_path / "claude"
-    exe.write_text(CLAUDE.format(python=sys.executable, log=str(log)))
-    exe.chmod(0o755)
+    program(tmp_path / "claude", CLAUDE.format(python=sys.executable, log=str(log).replace("\\", "/")))
     monkeypatch.setattr(command, "PATH", str(tmp_path))
     monkeypatch.setattr(command, "READY", command.Ready())
     yield brains.make({"brains": {"claude": {"kind": "claude"}}}, "claude"), log
@@ -290,9 +288,9 @@ def claude(tmp_path, monkeypatch):
 
 def started(log, times):
     end = time.monotonic() + 5
-    while (not log.exists() or len(log.read_text().split()) < times) and time.monotonic() < end:
+    while (n := len(list(log.parent.glob("log-*")))) < times and time.monotonic() < end:
         time.sleep(0.01)
-    return len(log.read_text().split())
+    return n
 
 
 def test_claude_code_waits_ready_and_answers_word_by_word(claude):
@@ -380,9 +378,7 @@ with open(args[args.index("-o") + 1], "w") as f:
 
 
 def test_codex_gets_the_picture_as_a_file(tmp_path, monkeypatch):
-    exe = tmp_path / "codex"
-    exe.write_text(CODEX.format(python=sys.executable))
-    exe.chmod(0o755)
+    program(tmp_path / "codex", CODEX.format(python=sys.executable))
     monkeypatch.setattr(command, "PATH", str(tmp_path))
     brain = brains.make({"brains": {"codex": {"kind": "codex"}}}, "codex")
     assert "".join(brain.think("rules", "map", picture=SHOT)) == "saw a picture, read map"

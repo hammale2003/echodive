@@ -7,6 +7,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
+from .. import system
 from .base import BrainError, key_for
 from .engine import ENGINE, EYES
 
@@ -132,7 +133,7 @@ class OpenAIBrain:
         if self.vision and self.grammar:
             return self
         if not (self.beside and self._local()):
-            raise BrainError("No model on this Mac looks at pictures.")
+            raise BrainError(f"No model on this {system.HERE.computer} looks at pictures.")
         if self.other is None:
             self.other = OpenAIBrain("eyes", {"file": self.beside}, EYES)
         self.other.resolve()

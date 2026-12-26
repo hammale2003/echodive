@@ -7,7 +7,8 @@ import time
 
 import Quartz as Q
 
-from ..core.gate import ONE_LINE, SETTINGS, joins, private
+from .. import system
+from ..core.gate import ONE_LINE, joins, private
 from ..core.layout import inside
 from ..core.screen import FIELDS, PLACES, Element
 from ..core.words import nearest, number, only_place, same_words, value_of
@@ -490,7 +491,7 @@ class MacHands:
 
     def open(self, target):
         command = ["open", "-a", target]
-        if target.startswith(SETTINGS):
+        if target.startswith(system.MAC.settings):
             command, target = ["open", target], self.app_name("System Settings") or target
         elif "://" in target:  # in the browser you are looking at, else in your usual one
             pid, front, *_ = front_window()
