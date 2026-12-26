@@ -36,6 +36,12 @@ def nobody_waits(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_name_is_looked_up(monkeypatch):
+    """A server of Python first asks the network for its own name, and on some computers that takes a minute."""
+    monkeypatch.setattr("socket.getfqdn", lambda name="": name)
+
+
+@pytest.fixture(autouse=True)
 def silent(monkeypatch):
     """No test makes a sound."""
     try:

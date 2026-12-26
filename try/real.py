@@ -519,8 +519,10 @@ def browser(exe, *flags):
         part("a bar beside the page")
         print(copilot.line())
         tries("open it", hands.click, screen, copilot)
+        page = api.front().id
         for seconds in (0.5, 2, 4):
             time.sleep(seconds)
+            until(lambda: api.is_on_top(page) or api.to_front(page) and False, 4)  # the window of Linux may have come
             screen = see(f"after {seconds} s", show=seconds == 4)
             why(screen.window.id)
         good(find(screen, "Hello") is not None, "the page is still on the map")
@@ -572,6 +574,16 @@ def files():
         hands.press(screen, "enter")
         good(until(lambda: (home / "note.txt").exists() or (home / "note.txt.txt").exists(), 3), "the file has the new name",
              sorted(p.name for p in home.iterdir()))  # fmt: skip
+    part("the Explorer: drag")
+    screen = hands.look()
+    file, folder = find(screen, "report.final.txt") or find(screen, "report.final"), find(screen, "Old")
+    if good(file is not None and folder is not None, "a file and a folder", (file and file.line(), folder and folder.line())):
+        print("may drag", gate.check(Move("drag", file.id, text=str(folder.id)), screen))
+        tries("drag the file onto the folder", hands.drag, screen, file, folder)
+        good(until(lambda: (home / "Old" / "report.final.txt").exists(), 4), "the file is in the folder",
+             (sorted(p.name for p in home.iterdir()), sorted(p.name for p in (home / "Old").iterdir())))  # fmt: skip
+        shot("files-drag")
+        time.sleep(0.5)
     part("the Explorer: a right click")
     screen = hands.look()
     row = find(screen, "list.txt") or find(screen, "list")
@@ -764,6 +776,29 @@ def bar():
             good(until(lambda: "there" in text(), 10), "the answer came through", text())
             until(lambda: app.diver.status == "ready", 8)
             print("at the end:", app.status(), "| result:", app.diver.last_result)
+            part("another program uses it")
+            exe = str(Path(sys.executable).parent / "Scripts" / "echodive.exe")
+            print("echodive status:", subprocess.run([exe, "status"], capture_output=True, text=True, encoding="utf-8").stdout)
+            seen = subprocess.run([exe, "look"], capture_output=True, text=True, encoding="utf-8")
+            good("hello there" in seen.stdout, "echodive look", (seen.stdout[:300], seen.stderr[-300:]))
+            talk = subprocess.Popen([exe, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+
+            def rpc(method, **params):
+                known = {} if method.startswith("notifications") else {"id": 1}
+                talk.stdin.write(json.dumps({"jsonrpc": "2.0", "method": method, "params": params} | known) + "\n")
+                talk.stdin.flush()
+                return json.loads(talk.stdout.readline()).get("result") if known else None
+
+            rpc("initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={"name": "try", "version": "1"})
+            rpc("notifications/initialized")
+            print("tools:", [tool["name"] for tool in rpc("tools/list")["tools"]])
+            use = lambda name, **args: rpc("tools/call", name=name, arguments=args)["content"][0]["text"]  # noqa: E731
+            seen = use("look")
+            place = re.search(r"\[(\d+)\] textarea", seen)
+            if good(place is not None, "it sees Notepad", seen[:200]):
+                print("act:", use("act", move=f'type {place[1]} " again"')[:300])
+                good(until(lambda: text() == "hello there again", 3), "it writes in Notepad", text())
+            talk.kill()
             part("yes and no")
             answers = []
             asks = lambda: answers.append(app.diver.ask("confirm", "", {"what": "Click “Send it”", "app": "Mail", "why": "it sends something", "written": ["See you at 8, and bring the papers"]}))  # noqa: E731, E501
@@ -930,6 +965,13 @@ def claude():
         good(False, "it says that nobody signed in")
     except brains.BrainError as e:
         good("claude auth login" in str(e), f"it says that nobody signed in ({time.monotonic() - start:.1f} s)", str(e))
+    part("Claude Code uses it")
+    exe = Path(sys.executable).parent / "Scripts" / "echodive.exe"
+    for line in (f'claude mcp add --scope user echodive -- "{exe}" mcp', "claude mcp list"):
+        got = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", line],
+                             capture_output=True, text=True, encoding="utf-8")  # fmt: skip
+        print(">", line, "\n", got.stdout[-600:], got.stderr[-600:])
+    good("onnected" in got.stdout and "ailed" not in got.stdout, "Claude Code finds it", got.stdout[-200:])
 
 
 def model():
@@ -974,6 +1016,7 @@ def model():
             order("go to Personalization", lambda: any("Background" in e.label for e in hands.look().elements))
             order("close the settings", lambda: hands.look().app != "Settings")
             order("open the calculator", lambda: hands.look().app == "Calculator")
+            order("which app is this?", lambda: app.diver.status == "ready" and "alculator" in app.diver.last_result)
             windows("at the end")
         except Exception:
             traceback.print_exc(file=sys.stdout)

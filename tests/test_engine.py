@@ -17,7 +17,8 @@ from echodive.brains.base import NoRoom
 SERVER = """\
 #!{python}
 import json, os, sys
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler
+from socketserver import TCPServer  # an HTTPServer first asks the network for its own name, and that can take a minute
 port, name = (int(sys.argv[sys.argv.index("--port") + 1]), sys.argv[sys.argv.index("--alias") + 1])
 if "broken" in name:
     sys.exit("cannot read this file")
@@ -29,7 +30,8 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         about = {{"default_generation_settings": {{}}, "modalities": {{"vision": "--mmproj" in sys.argv}}}}
         self.wfile.write(json.dumps({{"data": [{{"id": name}}], **about, "started": sys.argv[1:]}}).encode())
-HTTPServer(("127.0.0.1", port), H).serve_forever()
+TCPServer.allow_reuse_address = True
+TCPServer(("127.0.0.1", port), H).serve_forever()
 """
 
 
