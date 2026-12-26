@@ -29,6 +29,8 @@ PATIENCE = 2000  # milliseconds for an app that does not answer
 ANSWERS = 1.0  # seconds for a press. A button may only answer when the question that it opened is closed again
 TOO_LATE = -2146233083  # what Windows says when an app took longer than that
 IN_PIECES = 1.5  # seconds to read a window part by part, when it cannot be read at once
+AWAY = 8.0  # seconds that an app may not answer at all, as Firefox does in the first moments after its start
+ENOUGH = 4  # answers after that, when each of them is different, because the page moves
 OLD = ("Win32", "WinForm")  # each field is a window of its own there
 LONGEST = 20000  # characters of a text that is read
 READ_ONLY = 40015  # the number that Windows has for "nobody can write in this text"
@@ -187,13 +189,30 @@ def _parts(el):
 def window(id, everything=False):
     """A window with all that can be seen in it, or None. `everything`: also what is scrolled away."""
     com = _com()
-    wanted = com.all if everything else com.seen
-    for _ in range(2):  # an app that is just starting may miss the first question
-        with contextlib.suppress(*com.errors):
-            return _node(com.asks.ElementFromHandleBuildCache(id, wanted))
+    wanted, missed = com.all if everything else com.seen, 0
+    end, sizes = time.monotonic() + AWAY, None
+    while missed < 2 and time.monotonic() < end:  # an app that is just starting may miss the first question
+        try:
+            root = _node(com.asks.ElementFromHandleBuildCache(id, wanted))
+        except com.errors as e:
+            if getattr(e, "hresult", 0) == TOO_LATE:
+                sizes = sizes or []
+            else:
+                missed += 1
+            continue
+        if sizes is None:
+            return root
+        sizes.append(_size(root))  # one that was away for a while may first leave out a part. So it is asked twice,
+        if sizes[-2:-1] == sizes[-1:] or len(sizes) == ENOUGH:  # and more often when the answers are not alike
+            return root
+        time.sleep(0.1)
     with contextlib.suppress(*com.errors):
         return _in_pieces(com.asks.ElementFromHandleBuildCache(id, com.one), wanted, time.monotonic() + IN_PIECES)
     return None
+
+
+def _size(node):
+    return 1 + sum(map(_size, node.parts))
 
 
 def _in_pieces(el, wanted, end):

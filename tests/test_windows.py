@@ -1,6 +1,7 @@
 """The parts for Windows, tried on any computer. The windows in here say what real ones said of themselves, on Windows
 Server 2025 and on Windows 11."""
 
+import contextlib
 import importlib
 import threading
 import types
@@ -301,6 +302,47 @@ def test_a_part_that_does_not_answer_hides_nothing_else(monkeypatch):
     assert names(uia.window(1)) == ["window", "tabs", "middle", "page", "Send", "Name", "bar", "Copilot", "foot"]
 
 
+class Late(Broken):
+    hresult = uia.TOO_LATE
+
+
+@pytest.mark.parametrize("before, asked", [
+    ((), 1),  # nearly always
+    (("late", "all"), 3),
+    (("late", "late", "a part", "all"), 5),  # Firefox, a moment after its start
+    (("late", "a part", "all", "a part", "all"), 5),  # a page that changes all the time
+    (("broken",), 2),
+])  # fmt: skip
+def test_an_app_that_does_not_answer_for_a_moment_is_asked_again(monkeypatch, before, asked):
+    """Its page would be empty, or the half of its fields would be missing."""
+    clock, times = [0.0], []
+    everything = Live("window", Live("page", Live("Send"), Live("Name")))
+    answers = {"all": everything, "a part": Live("window", Live("page")), "late": Late(), "broken": Broken()}
+
+    def says(id, wanted):
+        what = before[len(times)] if len(times) < len(before) else "all"
+        times.append(what)
+        clock[0] += 2.0 if what == "late" else 0.03
+        if isinstance(answers[what], Exception):
+            raise answers[what]
+        return answers[what]
+
+    every = type("Every", (str,), {"TreeFilter": None})("all")
+    com = types.SimpleNamespace(
+        asks=types.SimpleNamespace(ElementFromHandleBuildCache=says), seen=every, one="one", errors=(Broken,)
+    )
+    monkeypatch.setattr(uia, "_com", lambda: com)
+    monkeypatch.setattr(uia, "_node", lambda el: uia.Node(name=el.name, live=el))
+    monkeypatch.setattr(uia, "_parts", lambda el: [uia._node(part) for part in el.parts])
+    monkeypatch.setattr(uia, "time", types.SimpleNamespace(
+        monotonic=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + s)))  # fmt: skip
+    assert uia._size(uia.window(1)) == 4 and len(times) == asked
+    before = ("late",) * 99  # one that hangs is not waited for much longer
+    times.clear()
+    clock[0] = 0.0
+    assert uia.window(1) is None and clock[0] <= uia.AWAY + 2.1
+
+
 def test_two_buttons_with_the_same_name():
     def part(name, top):
         return n("Group", name, (375, top, 448, 50), n("Text", name, (433, top + 16, 152, 19)),
@@ -357,6 +399,35 @@ def test_a_browser_that_says_nothing_yet():
     assert not sonar._is_waking_up(n("Window", "Untitled - Notepad", (130, 130, 768, 519), *NOTEPAD))
 
 
+@pytest.mark.parametrize("empty", [0, 1])
+def test_a_menu_of_a_browser_is_read_at_once(monkeypatch, empty):
+    """Edge draws its menus like a page, but no page ever comes in them."""
+    clock, asked = [0.0], []
+    edge = api.Window(1, 7, "Chrome_WidgetWin_1", "Shop", (0, 0, 900, 700))
+    menu = api.Window(2, 7, "Chrome_WidgetWin_1", "", (200, 400, 90, 60))
+    rows = [n("ListItem", name, (200, 400 + 20 * at, 90, 20), can="SelectionItem", toolkit="Chrome") for at, name in
+            enumerate(("Small", "Large"))]  # fmt: skip
+
+    def says(id, everything=False):
+        asked.append(id)
+        if id == edge.id:
+            return n("Window", "Shop", edge.box, page(n("Text", "Hi", (9, 90, 40, 20))))
+        return n("Pane", "", menu.box, *(rows if asked.count(id) > empty else ()), toolkit="Chrome")
+
+    for part, does in {
+        (uia, "window"): says, (api, "front"): lambda: edge, (api, "above"): lambda window: [menu],
+        (api, "is_large"): lambda id: False, (api, "scale"): lambda id: 1.0, (api, "may_touch"): lambda pid: True,
+        (apps, "name_of"): lambda window: "Microsoft Edge", (apps, "is_private"): lambda *_: False,
+        (apps, "is_browser"): lambda pid: True, (apps, "is_of_windows"): lambda window: False,
+        (sonar, "time"): types.SimpleNamespace(
+            monotonic=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + s)
+        ),
+    }.items():  # fmt: skip
+        monkeypatch.setattr(*part, does)
+    assert {"row Small", "row Large"} <= set(lines(sonar.Sonar().look()))
+    assert clock[0] < 0.15 and asked.count(menu.id) == empty + 1
+
+
 # the hands
 def element(role, *can, toolkit="", **more):
     return Element(1, role, "x", ref=n("Button", "x", (0, 0, 9, 9), can=" ".join(can), toolkit=toolkit, **more))
@@ -382,6 +453,28 @@ def test_where_a_value_is_on_a_slider():
     el = Element(1, "slider", "Volume", limits=(0, 100))
     assert hands._spot_of(el, (100, 50, 200, 10), 50)[:2] == (199, 54)
     assert hands._spot_of(el, (100, 50, 10, 200), 25)[:2] == (104, 199)  # high ones begin at the bottom
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+def test_a_shortcut_is_held_for_a_moment(monkeypatch, stopped):
+    """Else the newest apps see the letter when ctrl is up again, and write it. Whatever happens, no key stays down."""
+    went = []
+
+    def sleep(seconds):
+        went.append(seconds)
+        if stopped:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(api, "user32", types.SimpleNamespace(MapVirtualKeyW=lambda code, how: 0))
+    monkeypatch.setattr(api, "time", types.SimpleNamespace(sleep=sleep, monotonic=lambda: 0.0))
+    monkeypatch.setattr(api, "send", lambda *keys: went.append([(k.key.code, bool(k.key.how & api.UP)) for k in keys]))
+    ctrl, a, enter = 0x11, 0x41, 0x0D
+    with pytest.raises(KeyboardInterrupt) if stopped else contextlib.nullcontext():
+        api.press(keys.find("ctrl+a"))
+    assert went == [[(ctrl, False), (a, False)], api.HELD, [(a, True), (ctrl, True)]]
+    went.clear()
+    api.press(keys.find("enter"))
+    assert went == [[(enter, False), (enter, True)]]
 
 
 @pytest.mark.parametrize("app, toolkit, kind, wants", [

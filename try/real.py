@@ -956,6 +956,11 @@ def edge():
     browser(exe)
 
 
+def chrome():
+    exe = next(p for p in (r"C:\Program Files\Google\Chrome\Application\chrome.exe", r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe") if os.path.exists(p))
+    browser(exe, "--no-first-run", "--no-default-browser-check")
+
+
 def firefox():
     policy(r"Mozilla\Firefox", SkipTermsOfUse=1, DontCheckDefaultBrowser=1, DisableTelemetry=1, OverrideFirstRunPage="")
     policy(r"Mozilla\Firefox\UserMessaging", SkipOnboarding=1)
@@ -1058,10 +1063,14 @@ def model():
             print("Notepad says", repr(text()))
             order("open the settings", lambda: hands.look().app == "Settings")
             order("go to Personalization", lambda: any("Background" in e.label for e in hands.look().elements))
+            see("the settings, before they are closed")
             order("close the settings", lambda: hands.look().app != "Settings")
             order("open the calculator", lambda: hands.look().app == "Calculator")
-            order("which app is this?", lambda: app.diver.status == "ready" and "alculator" in app.diver.last_result)
+            app.diver.last_result = ""  # what opened it names it too
+            order("which app is this?", lambda: "alculator" in app.diver.last_result)
             windows("at the end")
+            for file in Path(os.environ["ECHODIVE_HOME"]).glob("journal*"):
+                print(file.name, file.read_text(encoding="utf-8")[-9000:])
         except Exception:
             traceback.print_exc(file=sys.stdout)
             BAD.append("the model broke")

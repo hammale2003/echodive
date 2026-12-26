@@ -146,6 +146,7 @@ KEY, MOUSE = 1, 0  # kinds of input
 FAR, UP, A_LETTER = 0x1, 0x2, 0x4  # of a key: with the arrows and not with the numbers, let go, and no key but a letter
 MOVES, LEFT, RIGHT, WHEEL = 0x1, (0x2, 0x4), (0x8, 0x10), 0x800  # of the mouse: down and up
 NOTCH = 120  # how Windows counts one step of a wheel
+HELD = 0.04  # seconds that a shortcut is held
 A_MOMENT = 60  # milliseconds after our own last input that still belong to it
 ESCAPE = 0x1B
 MAY_ASK, NOT_YOURS, LEVEL = 0x1000, 5, 25
@@ -401,12 +402,19 @@ def _key(code=0, place=0, how=0):
 
 
 def press(codes):
-    """Press these keys together: (the code of a key, whether it stands with the arrows)."""
+    """Press these keys together: (the code of a key, whether it stands with the arrows). A shortcut is held for a
+    moment, as your hand does it: the Notepad of Windows 11 once wrote an a, because ctrl was up again already."""
     down = [_key(code, user32.MapVirtualKeyW(code, 0), FAR if far else 0) for code, far in codes]
     up = [_key(code, user32.MapVirtualKeyW(code, 0), UP | (FAR if far else 0)) for code, far in reversed(codes)]
     if any(code == ESCAPE for code, _ in codes):
         _ours["escape"] = time.monotonic()
-    send(*down, *up)
+    if len(codes) == 1:
+        return send(*down, *up)
+    send(*down)
+    try:
+        time.sleep(HELD)
+    finally:
+        send(*up)
 
 
 def write(text):

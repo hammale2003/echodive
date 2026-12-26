@@ -36,6 +36,7 @@ MOST_READ, READ_SECONDS = 12000, 2.0  # characters of a page that is read as a w
 LABELLED = ("Edit", "Spinner", "ComboBox", "CheckBox", "RadioButton", "Slider")  # what has its name beside it
 WAKES_UP = 1.0  # seconds that a browser may need to describe its page, the first time that somebody asks
 SHOWS_ITS_NAME = 4.0  # and that an app of the Store may only show its name when it starts
+OPENS = 0.3  # and that a menu may be empty
 NEAR = 12  # pixels, from the edge of a window to its close button
 A_LINE = 70  # pixels: a field that is higher than this has room for more than one
 A_PROGRAMS_NAME = re.compile(r"[A-Z]\w*(\.[A-Z]\w*){2,}|[A-Z]\w*(View|Tree|List|Tab)\w*Item")
@@ -75,7 +76,7 @@ class Sonar:
             return Screen(name, window.pid, hidden=True, window=window)
         screen = Screen(name, window.pid, clean(window.title, 100), bounds=window.box, window=window)
         screen.browser = apps.is_browser(window.pid)
-        roots = [(self._read(over), Around(dialog=over.kind == DIALOG, above=True)) for over in api.above(window)]
+        roots = [(self._read(over, True), Around(dialog=over.kind == DIALOG, above=True)) for over in api.above(window)]
         root = self._read(window)
         roots.append((root, Around(window.box, dialog=window.kind == DIALOG)))
         fill(screen, [(root, around) for root, around in roots if root], api.is_large(window.id), api.scale(window.id))
@@ -89,11 +90,15 @@ class Sonar:
             screen.texts.insert(0, "This app runs as administrator. Windows lets no other program touch it.")
         return screen
 
-    def _read(self, window):
-        """All that can be seen in it. A browser only describes its page when somebody asks, and then needs a moment."""
+    def _read(self, window, menu=False):
+        """All that can be seen in it. A browser only describes its page when somebody asks, and then needs a moment.
+        A `menu` above it has no page, so there only the first entry is waited for."""
         frame = window.kind == api.FRAME
-        root, end = uia.window(window.id), time.monotonic() + (SHOWS_ITS_NAME if frame else WAKES_UP)
-        while root and window.id not in self.woken and _is_waking_up(root, frame) and time.monotonic() < end:
+        root, end = uia.window(window.id), time.monotonic() + (SHOWS_ITS_NAME if frame else OPENS if menu else WAKES_UP)
+        while root and window.id not in self.woken and time.monotonic() < end:
+            ready = root.parts if menu else not _is_waking_up(root, frame)
+            if ready:
+                break
             time.sleep(0.1)
             root = uia.window(window.id) or root
         self.woken.add(window.id)

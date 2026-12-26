@@ -88,7 +88,23 @@ keeps.
 
 ## What was tested
 
-TESTED
+Programs did all of this in December 2026, on two Windows machines in the cloud: Windows 11 and Windows Server 2025. No
+person has used it on a PC yet.
+
+| | Right |
+|---|---|
+| Read, press, write, correct, drag and scroll in Notepad, Edge, Chrome, Firefox, the Explorer, the Settings and the Calculator, also on a large screen that shows everything at 150 % | CHECKS |
+| Write the same 55 letters, with accents, Chinese and a smiley, again and again into six fields of four apps, half of the time while the machine was busy | LETTERS |
+| Orders in the bar, such as *open Notepad and write hello*, with a small model on the machine itself (Qwen3 4B) | ORDERS |
+| Claude Code and Codex know Echodive after the lines above | yes |
+
+**Not tried yet:** Windows 10, a Windows in another language than English, two screens, Office, Teams, WhatsApp, and a
+local model that looks at pictures. Nobody is signed in to Claude Code or Codex on those machines, so no whole order was
+done with them on Windows. On a Mac, Claude did 10 of 10 orders on windows that were copied from there.
+
+**How fast?** Reading a window took LOOK most of the time. The rest is the time of the brain. A model on your own PC needs
+a graphics card: without one, on a machine with 4 processors, the first order took SLOW, and the next ones between a
+second and QUICK.
 
 ## Tell how it went
 
