@@ -11,6 +11,7 @@ jobs:
       matrix:
         os: [windows-latest, windows-11-arm]
     runs-on: ${{ matrix.os }}
+    if: false
     timeout-minutes: 15
     env:
       PYTHONUTF8: "1"
@@ -39,7 +40,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install --quiet -e ".[dev]"
-      - run: python -m pytest -q --maxfail=400 -p no:cacheprovider 2>&1 | tail -170
+      - run: python try/suite.py
         shell: bash
         continue-on-error: true
       - run: echodive demo

@@ -109,6 +109,7 @@ class Screen:
     places: list = field(default_factory=list, compare=False)  # points that a model chose in the picture
     browser: bool = field(default=False, compare=False)  # does this app show pages of the web? macOS knows that
     page: str = field(default="", compare=False)  # the address that a browser shows. Only code uses it
+    window: object = field(default=None, compare=False, repr=False)  # the live window, on a PC
     spots: dict = field(default_factory=dict, compare=False)  # where each of the texts stands
 
     @property
