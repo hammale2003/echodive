@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- The name and the cursor, for a light page (#light) and for a dark one (#dark). render.mjs makes the pictures. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Echodive logo</title>
+<style>
+  @font-face { font-family: Saira; src: url(../../src/echodive/links/fonts/saira.woff2); font-weight: 100 900; font-stretch: 50% 125%; }
+  body { margin: 0; width: 470px; height: 110px; display: flex; align-items: center; justify-content: center; gap: 14px; font: 800 86px/1 Saira; font-stretch: 78%; letter-spacing: -.012em; color: #11173a; }
+  body.dark { color: #fff; }
+</style>
+<svg width="98" height="98" viewBox="-3 -3 45 45" fill="none" stroke-linecap="round">
+  <defs><linearGradient id="paint" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="21" y2="21"><stop stop-color="#5ff0e4"/><stop offset=".45" stop-color="#1f8fff"/><stop offset="1" stop-color="#3a35e8"/></linearGradient></defs>
+  <path fill="url(#paint)" d="M1.7 .25C8.6 2 16 4.6 22.6 7.4 24.9 8.4 24.8 11.2 22.4 11.9 16.6 13.5 13.5 16.6 11.9 22.4 11.2 24.8 8.4 24.9 7.4 22.6 4.6 16 2 8.6 .25 1.7-.15.55.55-.15 1.7.25Z"/>
+  <g stroke="#1f8fff" stroke-width="2.9" id="echo"></g>
+</svg>
+<span>Echodive</span>
+<script>
+  document.body.className = location.hash.slice(1);
+  document.querySelector("#echo").innerHTML = [[20, 1], [27, .62], [34, .32]].map(([r, o]) => {
+    const at = a => `${7 + r * Math.cos(a)} ${7 + r * Math.sin(a)}`, half = .5;
+    return `<path opacity="${o}" d="M${at(Math.PI / 4 - half)}A${r} ${r} 0 0 1 ${at(Math.PI / 4 + half)}"/>`;
+  }).join("");
+</script>
+</html>

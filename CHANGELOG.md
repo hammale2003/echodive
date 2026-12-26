@@ -1,5 +1,9 @@
 # Changelog
 
+## Not released yet
+
+- Changed: a new README with a logo and an animation, and a [guide](docs/guide.md) with all the details.
+
 ## 0.15.1
 
 - Fixed: "pause the video" could answer "The video is paused." while it went on playing. A web page often draws its

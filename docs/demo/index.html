@@ -1,0 +1,222 @@
+<!doctype html>
+<!-- The animation at the top of the README. draw(t) shows the picture at second t, so every frame is exact.
+     Open it in a browser to see it run. render.mjs makes the files in docs/images -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Echodive demo</title>
+<style>
+  @font-face { font-family: Saira; src: url(../../src/echodive/links/fonts/saira.woff2); font-weight: 100 900; font-stretch: 50% 125%; }
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1200px; height: 750px; overflow: hidden; font: 17px/1.45 -apple-system, system-ui, sans-serif; color: #0a1024; }
+  #sea, #world, #over { position: absolute; inset: 0; width: 1200px; height: 750px; }
+  .scene { position: absolute; left: 0; width: 1200px; height: 750px; color: #fff; }
+  .scene.top { color: #11173a; }
+  .kind { position: absolute; left: 112px; top: 96px; font: 600 23px/1 Saira; font-stretch: 85%; opacity: .72; }
+  .said { position: absolute; left: 110px; top: 140px; width: 350px; font: 700 57px/1.03 Saira; font-stretch: 78%; letter-spacing: -.01em; }
+  .said span { display: inline-block; white-space: pre; }
+  .state { position: absolute; left: 112px; top: 586px; display: flex; align-items: center; gap: 16px; font: 600 23px/1 Saira; font-stretch: 85%; }
+  .mic { width: 60px; height: 60px; border-radius: 50%; display: flex; align-items: center; justify-content: center; gap: 4px; background: #1f8fff; }
+  .mic i { width: 5px; border-radius: 3px; background: #fff; }
+  .win { position: absolute; left: 492px; top: 92px; width: 640px; height: 566px; border-radius: 16px; background: #fff; overflow: hidden; color: #0a1024; }
+  .bar { height: 46px; background: #eef1f7; display: flex; align-items: center; padding: 0 18px; gap: 9px; font-weight: 600; font-size: 15px; }
+  .bar i { width: 13px; height: 13px; border-radius: 50%; background: #c3cad9; }
+  .bar b { margin-left: 14px; font-weight: 600; }
+  .abs { position: absolute; }
+  .btn { position: absolute; border-radius: 10px; padding: 0 20px; height: 44px; line-height: 44px; font-weight: 600; background: #e7ebf4; }
+  .btn.main { background: #2a4fe0; color: #fff; }
+  .row { position: absolute; left: 36px; right: 36px; display: flex; justify-content: space-between; font-size: 19px; }
+  .card { position: absolute; background: rgba(14, 20, 48, .95); color: #fff; border: 1px solid rgba(255, 255, 255, .22); border-radius: 15px; padding: 11px 18px 12px 40px; font-size: 20px; line-height: 1.32; font-weight: 500; max-width: 410px; width: max-content; box-shadow: 0 6px 16px rgba(5, 10, 30, .32); }
+  .card::before { content: ""; position: absolute; left: 17px; top: 19px; width: 12px; height: 12px; border-radius: 50%; background: var(--dot); }
+</style>
+<div id="sea"></div>
+<div id="world">
+  <section class="scene top">
+    <p class="kind">It acts while you talk</p><p class="said" data-at="0.35 0.6 0.8 1.1 1.95 2.25">“Go to minute nine, and pause.”</p>
+    <div class="win" style="background:#0c1550"><div class="bar"><i></i><i></i><i></i><b>The long dive</b></div>
+      <svg class="abs" style="left:0;top:46px" width="640" height="420" viewBox="0 0 640 420">
+        <defs><linearGradient id="deep" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3f7bf0"/><stop offset="1" stop-color="#122380"/></linearGradient></defs>
+        <rect width="640" height="420" fill="url(#deep)"/>
+        <g fill="#fff" opacity=".09"><path d="M90 0h70L40 420H-90z"/><path d="M250 0h46L230 420H110z"/><path d="M430 0h90L470 420H290z"/></g>
+        <path d="M0 372c90-34 150 18 250 2s160-44 240-20 110 14 150 0v66H0z" fill="#0c1550"/>
+        <g id="whale"><path d="M0 62C38 8 160-4 262 28c42 13 72 20 98 11 10-21 30-34 54-37-9 20-8 34-17 47 15 10 23 27 26 46-24-3-46-15-59-30-46 20-124 46-214 44C70 107 8 96 0 62z" fill="#0a1040"/><path d="M4 72c60 20 150 24 236 8-36 18-78 27-118 27C62 105 14 95 4 72z" fill="#cfdfff"/><path d="M138 84c4 26 24 46 58 54-2-20-10-40-24-56z" fill="#070b30"/><circle cx="52" cy="58" r="5" fill="#fff"/></g>
+        <g id="calf" fill="#0a1040"><path d="M0 62C38 8 160-4 262 28c42 13 72 20 98 11 10-21 30-34 54-37-9 20-8 34-17 47 15 10 23 27 26 46-24-3-46-15-59-30-46 20-124 46-214 44C70 107 8 96 0 62z"/><path d="M4 72c60 20 150 24 236 8-36 18-78 27-118 27C62 105 14 95 4 72z" fill="#cfdfff"/><circle cx="56" cy="56" r="7" fill="#fff"/></g>
+        <g id="bubbles" fill="none" stroke="#fff" stroke-width="2.5" opacity=".7"></g>
+      </svg>
+      <div class="abs" style="left:0;right:0;top:466px;height:100px;background:#0a1040;color:#fff">
+        <svg class="abs" style="left:28px;top:34px" width="34" height="34" viewBox="0 0 34 34" fill="#fff"><g id="pause"><rect x="5" y="3" width="8" height="28" rx="2"/><rect x="21" y="3" width="8" height="28" rx="2"/></g><path id="play" d="M7 3.5v27a1.5 1.5 0 0 0 2.3 1.2l20-13.5a1.5 1.5 0 0 0 0-2.4l-20-13.5A1.5 1.5 0 0 0 7 3.5z"/></svg>
+        <div class="abs" style="left:92px;top:48px;width:390px;height:7px;border-radius:4px;background:rgba(255,255,255,.28)"></div>
+        <div id="gone" class="abs" style="left:92px;top:48px;height:7px;border-radius:4px;background:#5ff0e4"></div>
+        <div id="knob" class="abs" style="top:42px;width:19px;height:19px;border-radius:50%;background:#fff"></div>
+        <div id="clock" class="abs" style="left:504px;top:39px;font-size:18px;font-variant-numeric:tabular-nums"></div>
+      </div></div>
+  </section>
+  <section class="scene">
+    <p class="kind">It asks before it sends</p><p class="said" data-from="6.2" data-per="0.2">“Tell Sam that I am late, and send it.”</p><p class="said" id="yes" data-from="10.05" data-per="0.2" style="top:440px">“Yes.”</p>
+    <div class="win" id="mail"><div class="bar"><i></i><i></i><i></i><b>New message</b></div>
+      <div class="row" style="top:74px;justify-content:start;gap:14px"><span style="color:#667089">To</span><span id="to"></span></div><hr class="abs" style="left:36px;right:36px;top:116px;border:0;border-top:1.5px solid #e2e7f1">
+      <div class="row" style="top:134px;justify-content:start;gap:14px"><span style="color:#667089">Subject</span><span id="subject"></span></div><hr class="abs" style="left:36px;right:36px;top:176px;border:0;border-top:1.5px solid #e2e7f1">
+      <div class="abs" id="body" style="left:36px;top:204px;width:560px;font-size:24px;line-height:1.5;white-space:pre-wrap"></div>
+      <div class="btn main" style="left:36px;top:486px">Send</div><div class="btn" style="left:134px;top:486px">Attach</div></div>
+    <div class="abs" id="sent" style="left:492px;top:340px;width:640px;text-align:center;font:700 46px/1 Saira;font-stretch:78%">Message sent</div>
+  </section>
+  <section class="scene">
+    <p class="kind">It explains what you see</p><p class="said" data-from="13.3" data-per="0.24">“Explain this bill to me.”</p>
+    <div class="win"><div class="bar"><i></i><i></i><i></i><b>Power bill, December</b></div>
+      <div class="row" style="top:76px;font:700 34px/1 Saira;font-stretch:80%"><span>Your power in December</span></div>
+      <div class="row" style="top:140px"><span>Subscription</span><span>14.20 €</span></div><div class="row" style="top:186px"><span>Power used, 212 kWh</span><span>48.30 €</span></div>
+      <div class="row" style="top:232px"><span>Taxes</span><span>21.75 €</span></div><div class="row" style="top:278px"><span>Correction</span><span>−6.10 €</span></div>
+      <hr class="abs" style="left:36px;right:36px;top:326px;border:0;border-top:2px solid #0a1024">
+      <div class="row" style="top:346px;font-size:27px;font-weight:700"><span>Total</span><span>78.15 €</span></div><div class="row" style="top:392px;color:#667089"><span>To pay before 12 January</span></div>
+      <div class="btn main" style="left:36px;top:486px">Pay now</div><div class="btn" style="left:160px;top:486px">Pay in 3 parts</div></div>
+  </section>
+  <section class="scene">
+    <p class="kind">It watches over you</p><p class="said" data-from="22.5" data-per="0.13">You say nothing. It still looks out for you.</p>
+    <div class="win"><div class="bar"><i></i><i></i><i></i><b>Inbox</b></div>
+      <div class="abs" style="left:36px;top:80px;width:58px;height:58px;border-radius:50%;background:#ffb020;font:700 28px/58px Saira;text-align:center">P</div>
+      <div class="abs" style="left:112px;top:82px;font-size:20px"><b>Parcel Service</b><br><span style="color:#667089">info@parcel-pay.example</span></div>
+      <div class="abs" style="left:36px;top:176px;width:560px;font:700 34px/1.15 Saira;font-stretch:80%">Your parcel is waiting</div>
+      <div class="abs" style="left:36px;top:234px;width:540px;font-size:21px">We could not deliver it. Pay 1.99 € in the next 2 hours, or it goes back to the sender.</div>
+      <div class="btn main" style="left:36px;top:338px;background:#0a1024">Pay 1.99 €</div></div>
+    <svg class="abs" id="mouse" width="30" height="42" viewBox="0 0 20 28"><path d="M1.5 1.5v20l5-4.6 3.2 7.6 3.7-1.6-3.2-7.4h6.8z" fill="#000" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>
+  </section>
+</div>
+<div id="over">
+  <svg id="gauge" class="abs" width="84" height="750"></svg>
+  <div id="depth" class="abs" style="left:42px;top:396px;font:600 19px/1 Saira;font-stretch:85%"></div>
+  <div class="state"><div class="mic"><i></i><i></i><i></i><i></i><i></i></div><span id="status"></span></div>
+  <div class="card"></div>
+  <svg id="cursor" class="abs" width="260" height="260" viewBox="-65 -65 130 130" style="overflow:visible">
+    <defs>
+      <linearGradient id="paint" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="21" y2="21"><stop offset="0"/><stop offset=".45"/><stop offset="1"/></linearGradient>
+      <radialGradient id="shine"><stop offset="0"/><stop offset=".35" stop-opacity=".45"/><stop offset="1" stop-opacity="0"/></radialGradient>
+      <filter id="soft" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="2.2"/></filter>
+    </defs>
+    <circle id="touch" r="30" fill="url(#shine)"/><circle id="ring" r="24" fill="none" stroke-width="1.5"/>
+    <g id="dart"><circle id="glow" cx="9" cy="9" r="34" fill="url(#shine)"/><g id="echo" fill="none" stroke-linecap="round"></g>
+      <path class="d" transform="translate(0 3)" fill="#050a1e" opacity=".42" filter="url(#soft)"/><path class="d" fill="#fff" stroke="#fff" stroke-width="3.6" stroke-linejoin="round"/><path class="d" fill="url(#paint)"/>
+      <path id="check" d="M6.2 9.6 8.9 12.2 13.2 7.4" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>
+  </svg>
+</div>
+<script>
+const $ = q => document.querySelector(q), $$ = q => [...document.querySelectorAll(q)];
+const clamp = x => Math.min(1, Math.max(0, x)), seg = (t, a, b) => clamp((t - a) / (b - a)), mix = (a, b, u) => a + (b - a) * u;
+const smooth = u => u * u * u * (u * (6 * u - 15) + 10), during = (t, a, b, soft = .15) => Math.min(seg(t, a, a + soft), 1 - seg(t, b - soft, b));
+window.LENGTH = 29.5;
+
+// ---- the cursor: the same shape, colors and flight as in src/echodive/ui/overlay.py and motion.py
+const DART = "M1.7 .25C8.6 2 16 4.6 22.6 7.4 24.9 8.4 24.8 11.2 22.4 11.9 16.6 13.5 13.5 16.6 11.9 22.4 11.2 24.8 8.4 24.9 7.4 22.6 4.6 16 2 8.6 .25 1.7-.15.55.55-.15 1.7.25Z";
+const COLORS = { act: ["#5ff0e4", "#1f8fff", "#3a35e8"], ask: ["#ffe08a", "#ffb020", "#e07a00"], done: ["#9bf5c4", "#22c07a", "#0b8f62"] };
+const SETTLE = 7.5, glide = u => (1 - (1 + SETTLE * u) * Math.exp(-SETTLE * u)) / (1 - (1 + SETTLE) * Math.exp(-SETTLE)), speed = u => SETTLE * u * Math.exp(1 - SETTLE * u);
+const REST = [800, 372];
+// [it leaves at, seconds, x, y]
+const FLIGHTS = [
+  [1.2, .65, 663, 611], [1.95, .7, 790, 611], [2.85, .65, 539, 613], [5.2, .8, ...REST],
+  [7.55, .65, 600, 172], [8.95, .7, 566, 602], [11.2, .8, ...REST],
+  [14.75, .7, 1052, 470], [17.3, .6, 1064, 398], [19.7, .7, 733, 602], [21.7, .8, ...REST],
+  [25.1, .7, 846, 218], [28.0, 1.2, ...REST],
+];
+const PRESSES = [1.88, 3.55, 10.75], SPEAKS = [[.3, 1.5], [1.9, 2.6], [6.15, 7.9], [10, 10.4], [13.25, 14.7]];
+const TELLS = [[15.4, 17.2], [17.9, 19.6], [20.4, 21.6], [25.8, 27.9]];
+const DONE = [[3.55, 4.95], [10.85, 11.7]], ASKS = [[9.6, 10.7], [25.1, 28.1]];
+// [from, to, words, x, y, color] of the card
+const CARDS = [
+  [1.35, 1.92, "Seek slider", 600, 654], [2.0, 2.85, "9:00", 750, 654], [3.15, 3.55, "Pause", 500, 660], [3.55, 4.9, "Done", 500, 660, "done"],
+  [7.95, 8.9, "Message", 600, 216], [9.6, 10.75, "Send it to Sam?", 540, 650, "ask"], [10.85, 11.25, "Sent", 540, 650, "done"],
+  [15.3, 17.25, "You pay 78.15 €, before 12 January.", 742, 520], [17.8, 19.65, "These 6.10 € come off. You had paid too much before.", 742, 448], [20.3, 21.65, "Is it a lot at once? Here you can pay in three parts.", 660, 508],
+  [25.7, 28.0, "Careful: this is not your parcel service. The sender is parcel-pay.example. Do not pay.", 752, 268, "ask"],
+];
+const CAMERA = [[5.15, 6.05, 1], [11.75, 12.75, 2], [21.7, 22.6, 3], [28.15, 29.45, 0]], SPACE = 900;
+const SEA = ["#cfdfff", "#2a4fe0", "#1b2f9f", "#0b1348"];
+
+const rgb = c => [1, 3, 5].map(n => parseInt(c.slice(n, n + 2), 16));
+const blend = (a, b, u) => `rgb(${rgb(a).map((v, n) => Math.round(mix(v, rgb(b)[n], u)))})`;
+const sea = d => { d = Math.min(2.9999, Math.max(0, d)); return blend(SEA[d | 0], SEA[(d | 0) + 1], d % 1); };
+
+function flightAt(t) {
+  let from = REST, now = { x: REST[0], y: REST[1], lean: 0, size: 1 };
+  for (const [start, total, x, y] of FLIGHTS) {
+    if (t < start) break;
+    const u = clamp((t - start) / total), s = glide(u), v = speed(u), dx = x - from[0], dy = y - from[1], far = Math.hypot(dx, dy) || 1;
+    const lift = Math.min(.14 * far, 105) * (dx > dy ? 1 : -1), mid = [(from[0] + x) / 2 - dy / far * lift, (from[1] + y) / 2 + dx / far * lift];
+    const a = (1 - s) ** 2, b = 2 * (1 - s) * s, c = s * s, back = [0, 1].map(n => (1 - s) * (from[n] - mid[n]) + s * (mid[n] - [x, y][n]));
+    const short = Math.min(1, far / 40);
+    now = { x: a * from[0] + b * mid[0] + c * x, y: a * from[1] + b * mid[1] + c * y, lean: 22 * v * short * Math.sin(Math.atan2(back[1], back[0]) - Math.PI / 4), size: 1 + .08 * v * short };
+    from = [x, y];
+  }
+  return now;
+}
+const voice = t => SPEAKS.reduce((m, [a, b]) => Math.max(m, during(t, a, b, .12)), 0) * (.55 + .45 * Math.abs(Math.sin(t * 9) * Math.cos(t * 5.3)));
+const speaks = t => TELLS.reduce((m, [a, b]) => Math.max(m, during(t, a, b, .12)), 0) * (.5 + .5 * Math.abs(Math.sin(t * 8.2) * Math.cos(t * 4.7)));
+const isIn = (list, t) => list.some(([a, b]) => t >= a && t < b);
+const typed = (words, t, from, per = .032) => words.slice(0, Math.max(0, Math.floor((t - from) / per)));
+
+// ---- made once
+$$(".said").forEach(p => {
+  const words = p.textContent.split(" ");
+  p.textContent = "";
+  words.forEach((w, n) => { const s = document.createElement("span"); s.textContent = w; p.append(s, " "); s.from = p.dataset.at ? +p.dataset.at.split(" ")[n] : +p.dataset.from + n * p.dataset.per; });
+});
+$$("#dart .d").forEach(p => p.setAttribute("d", DART));
+$("#echo").innerHTML = [[21, .9], [27, .55], [33, .28]].map(([r, o]) => { const a = Math.PI / 4 - .62, b = Math.PI / 4 + .62, d = `M${8 + r * Math.cos(a)} ${8 + r * Math.sin(a)}A${r} ${r} 0 0 1 ${8 + r * Math.cos(b)} ${8 + r * Math.sin(b)}`; return `<g opacity="${o}"><path d="${d}" stroke="#fff" stroke-width="4"/><path d="${d}" stroke="#1f8fff" stroke-width="2.4"/></g>`; }).join("");
+$("#bubbles").innerHTML = Array.from({ length: 9 }, () => "<circle/>").join("");
+const ticks = Array.from({ length: 90 }, (_, n) => `<rect x="0" y="${n * 45}" width="${n % 5 ? 20 : 34}" height="4"/>`).join("");
+$("#gauge").innerHTML = `<g id="ticks">${ticks}</g><path d="M42 375 66 361v28z" fill="#ff6b2c"/>`;
+
+function draw(t) {
+  t = ((t % LENGTH) + LENGTH) % LENGTH;
+  // the dive
+  let deep = 0, before = 0, going = 0;
+  for (const [a, b, to] of CAMERA) { if (t >= a) { const u = smooth(seg(t, a, b)); deep = mix(before, to, u); if (t < b) going = 1; } if (t >= b) before = to; }
+  $("#sea").style.background = `linear-gradient(${sea(deep - .12)}, ${sea(deep + .3)})`;
+  $$(".scene").forEach((s, n) => { s.style.transform = `translateY(${(n - deep) * SPACE}px)`; s.style.visibility = Math.abs(n - deep) < .95 ? "visible" : "hidden"; });
+  const light = clamp(1 - deep * 2.2), ink = blend("#ffffff", "#11173a", light);
+  $("#ticks").setAttribute("transform", `translate(0 ${-deep * SPACE * .7 - 6})`); $("#ticks").setAttribute("fill", ink);
+  $("#depth").style.color = $(".state").style.color = ink; $("#depth").textContent = `${Math.round(deep * 10)} m`;
+
+  $(".state").style.opacity = CAMERA.reduce((m, [a, b]) => Math.min(m, 1 - during(t, a - .1, b + .15, .2)), 1);
+
+  // your words
+  $$(".said span").forEach(s => { const u = seg(t, s.from, s.from + .16); s.style.opacity = u; s.style.transform = `translateY(${(1 - u) * 10}px)`; });
+  const you = voice(t), it = speaks(t);
+  const mic = $(".mic"); mic.style.boxShadow = `0 0 0 ${2 + 11 * you}px rgba(95, 240, 228, ${.18 + .3 * you})`;
+  $$(".mic i").forEach((i, n) => i.style.height = `${7 + 27 * Math.max(you, .0) * Math.abs(Math.sin(t * 11 + n * 1.3))}px`);
+  $("#status").textContent = isIn(SPEAKS, t) ? "Listening" : isIn([ASKS[0]], t) ? "Waiting for your yes" : isIn(DONE, t) ? "Done" : isIn(TELLS.slice(0, 3), t) ? "Explaining" : t >= 25.1 && t < 28.1 ? "Warning you" : t > 22.4 && t < 28.1 ? "Reading along, on your Mac" : t > 1 && !going ? "Working" : "Ready";
+
+  // 1: the video
+  const v = mix(134 + Math.min(t, 1.95), 540, smooth(seg(t, 2, 2.55))) + (t > 2.55 ? Math.min(t, 3.55) - 2.55 : 0), at = v / 870, clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  $("#gone").style.width = `${390 * at}px`; $("#knob").style.left = `${92 + 390 * at - 9.5}px`; $("#clock").textContent = `${clock(v)} / 14:30`;
+  $("#pause").style.opacity = t < 3.55 || t > 6.05 ? 1 : 0; $("#play").style.opacity = t < 3.55 || t > 6.05 ? 0 : 1;
+  const alive = v * .55, size = mix(.62, 1.06, seg(v, 134, 540));
+  $("#whale").setAttribute("transform", `translate(${mix(338, 92, seg(v, 130, 545)) - (alive % 1000) * .02} ${mix(120, 128, seg(v, 134, 540)) + 6 * Math.sin(alive * 2.4)}) scale(${size})`);
+  $("#calf").setAttribute("transform", `translate(${mix(700, 336, seg(v, 300, 540))} ${254 + 5 * Math.sin(alive * 3 + 1)}) scale(.4)`);
+  $$("#bubbles circle").forEach((c, n) => { const u = ((alive * .4 + n * .137) % 1); c.setAttribute("cx", 70 + n * 9 + 9 * Math.sin(alive * 2 + n)); c.setAttribute("cy", 190 - 180 * u); c.setAttribute("r", 3 + (n % 3) * 2); c.setAttribute("opacity", 1 - u); });
+
+  // 2: the mail
+  const caret = t > 7.9 && t < 9.4 && Math.floor(t * 4) % 2 === 0 ? "|" : "";
+  $("#to").textContent = typed("sam@example.com", t, 7.55, .012); $("#subject").textContent = typed("I am late", t, 7.75, .02); $("#body").textContent = typed("Hi Sam,\n\nI am running late. Please start without me.", t, 7.95, .021) + caret;
+  const off = seg(t, 10.85, 11.35); $("#mail").style.transform = `translateY(${-40 * smooth(off)}px) scale(${1 - .12 * smooth(off)})`; $("#mail").style.opacity = 1 - smooth(off); $("#sent").style.opacity = smooth(seg(t, 11.1, 11.4));
+
+  // 4: your own mouse goes to the button, and stops
+  const m = smooth(seg(t, 23.9, 25)), back = smooth(seg(t, 26.6, 27.4));
+  $("#mouse").style.left = `${mix(mix(1010, 640, m), 760, back)}px`; $("#mouse").style.top = `${mix(mix(600, 446, m), 560, back)}px`;
+
+  // the cursor of Echodive
+  const p = flightAt(t), color = isIn(ASKS, t) ? "ask" : isIn(DONE, t) ? "done" : "act", scale = 1.85;
+  const shapes = COLORS[color];
+  $("#cursor").style.left = `${p.x - 130}px`; $("#cursor").style.top = `${p.y - 130}px`;
+  $$("#paint stop").forEach((s, n) => s.setAttribute("stop-color", shapes[n])); $$("#shine stop").forEach(s => s.setAttribute("stop-color", shapes[1]));
+  const pressed = PRESSES.reduce((m, at) => Math.max(m, t >= at && t < at + .5 ? 1 - Math.abs((t - at) / .09 - 1) : 0), 0), press = clamp(pressed);
+  $("#dart").setAttribute("transform", `scale(${scale / 2 * p.size * (1 - .16 * press)}) rotate(${p.lean})`);
+  $("#echo").setAttribute("opacity", Math.max(you, .001)); $("#echo").setAttribute("transform", `translate(8 8) scale(${.8 + .25 * you}) translate(-8 -8)`);
+  $("#glow").setAttribute("opacity", color === "ask" ? .75 + .2 * Math.sin(t * 5) : 0); $("#check").setAttribute("opacity", color === "done" ? 1 : 0);
+  const touched = PRESSES.map(at => (t - at) / .55).find(u => u >= 0 && u < 1);
+  $("#touch").setAttribute("opacity", touched === undefined ? 0 : .8 * (1 - touched)); $("#touch").setAttribute("transform", `scale(${.5 + 1.1 * (touched || 0)})`);
+  $("#ring").setAttribute("opacity", touched === undefined ? 0 : .8 * (1 - touched)); $("#ring").setAttribute("stroke", shapes[1]); $("#ring").setAttribute("transform", `scale(${.3 + 1.3 * (touched || 0)})`);
+  const card = $("#over .card"), c = CARDS.find(([a, b]) => t >= a && t < b);
+  card.style.opacity = c ? during(t, c[0], c[1], .1) : 0;
+  if (c) { card.textContent = c[2]; card.style.left = `${c[3]}px`; card.style.top = `${c[4]}px`; card.style.setProperty("--dot", COLORS[c[5] || "act"][1]); }
+}
+window.draw = draw;
+if (!location.hash) { const begin = performance.now(); (function run(now) { draw((now - begin) / 1000); requestAnimationFrame(run); })(begin); }
+</script>
+</html>
