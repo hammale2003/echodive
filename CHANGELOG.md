@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## 0.16.0
 
 - New: a first version for Windows. You write your orders in a small bar at the bottom of the screen, and it does them in
   the window in front. No voice yet. [What works, and what was tested](docs/windows.md).

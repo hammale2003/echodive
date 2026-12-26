@@ -93,18 +93,19 @@ person has used it on a PC yet.
 
 | | Right |
 |---|---|
-| Read, press, write, correct, drag and scroll in Notepad, Edge, Chrome, Firefox, the Explorer, the Settings and the Calculator, also on a large screen that shows everything at 150 % | CHECKS |
-| Write the same 55 letters, with accents, Chinese and a smiley, again and again into six fields of four apps, half of the time while the machine was busy | LETTERS |
-| Orders in the bar, such as *open Notepad and write hello*, with a small model on the machine itself (Qwen3 4B) | ORDERS |
+| Read, press, write, correct, drag and scroll in Notepad, Edge, Chrome, Firefox, the Explorer, the Settings and the Calculator, also on a large screen that shows everything at 150 % | 1108 of 1108 checks |
+| Write the same 55 letters, with accents, Chinese and a smiley, again and again into six fields of four apps, half of the time while the machine was busy | 560 of 560 texts |
+| Orders in the bar, such as *open Notepad and write hello*, with a small model on the machine itself (Qwen3 4B) | 14 of 14 orders, but slowly: see below |
 | Claude Code and Codex know Echodive after the lines above | yes |
 
 **Not tried yet:** Windows 10, a Windows in another language than English, two screens, Office, Teams, WhatsApp, and a
 local model that looks at pictures. Nobody is signed in to Claude Code or Codex on those machines, so no whole order was
 done with them on Windows. On a Mac, Claude did 10 of 10 orders on windows that were copied from there.
 
-**How fast?** Reading a window took LOOK most of the time. The rest is the time of the brain. A model on your own PC needs
-a graphics card: without one, on a machine with 4 processors, the first order took SLOW, and the next ones between a
-second and QUICK.
+**How fast?** Reading a window took a tenth of a second half of the time, and less than 1.4 seconds nine times out of ten.
+The rest is the time of the brain. A model on your own PC needs a graphics card. Without one, on a machine with 4
+processors, the first order took between two and a half and four and a half minutes, and the next ones between a second
+and two and a half minutes.
 
 ## Tell how it went
 
