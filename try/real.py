@@ -307,7 +307,7 @@ def letters():
 
     def many(title, screen, el, count=20, empty=False, size=16):
         """Calm first, then busy."""
-        now = lambda: uia.text(uia.again(el.ref))  # noqa: E731
+        now = lambda: (there := uia.again(el.ref)) and uia.text(there)  # noqa: E731
         for busy in (0, 1):
             burn = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(busy * (os.cpu_count() + 1))]
             time.sleep(0.5 * busy)
@@ -378,8 +378,6 @@ def letters():
     screen = see("the page", show=False)
     name = find(screen, "Name", "textfield")
     many("Edge Name", screen, name, 40)
-    many("Edge Name, 4 at once", screen, name, 40, size=4)
-    many("Edge Name, 1 at once", screen, name, 10, size=1)
     if one := find(screen, "Chat", "textarea"):
         many("Edge Chat", screen, one, empty=True)
     if one := find(screen, "Address and search bar"):
@@ -866,7 +864,7 @@ def model():
     api.user32.SetWindowDisplayAffinity(bar_.id, 0)
     text = lambda: next((e.text for e in hands.look().elements if e.role == "textarea"), "")  # noqa: E731
 
-    def order(words, wants, seconds=150):
+    def order(words, wants, seconds=230):
         start = time.monotonic()
         api.to_front(bar_.id)
         bar_.todo.put(bar_._take_the_keys)

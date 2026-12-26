@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import stat
 import sys
@@ -35,3 +36,19 @@ def _client_to_hands(d, tmp_path):
     server.shutdown()
     assert names == {"look", "act", "dive", "stop", "status"}
     assert "New Message" in view and did == "done" and d.hands.did == [("click", "New Message")]
+
+
+def test_on_windows_only_who_knows_the_secret_is_heard(diver, tmp_path):
+    """Any program of the PC can reach a port. Only yours can read your folder."""
+    d, path = diver([["done"]]), tmp_path / "link.json"
+    server = bridge.serve(d, path, by_file=False)
+    try:
+        assert bridge.ask("status", path=path, by_file=False).startswith("ready")
+        known = json.loads(path.read_text(encoding="utf-8"))
+        assert server.server_address[0] == "127.0.0.1" and len(known["secret"]) > 40
+        for wrong in ("", "secret", known["secret"][:-1]):
+            path.write_text(json.dumps(known | {"secret": wrong}), encoding="utf-8")
+            assert bridge.ask("act", "click 1", path=path, by_file=False) == "Bad request."
+    finally:
+        server.shutdown()
+    assert d.hands.did == []

@@ -111,6 +111,7 @@ class Logbook:
 
     def keep_habits(self, rows):
         self._write("habits.jsonl", rows, 300)
+        self.kept = None, []  # on a PC, two changes in one moment have the same time
 
     def record(self, **dive):
         if self.journal:

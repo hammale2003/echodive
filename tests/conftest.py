@@ -16,7 +16,7 @@ system.HERE = system.MAC  # the pretend Mac is a Mac on every computer
 from echodive.config import defaults  # noqa: E402
 from echodive.core.diver import Diver  # noqa: E402
 from echodive.core.logbook import Logbook  # noqa: E402
-from echodive.sim import PretendMac, ScriptedBrain  # noqa: E402
+from echodive.sim import PretendDesk, PretendMac, ScriptedBrain  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -40,8 +40,8 @@ def silent(monkeypatch):
     """No test makes a sound."""
     try:
         from echodive.mac import speech
-    except ImportError:  # a PC has no such voice
-        monkeypatch.setattr(PretendMac, "language", staticmethod(fake_voice.language_name))
+    except ImportError:  # only a Mac has such a voice
+        monkeypatch.setattr(PretendDesk, "language", staticmethod(fake_voice.language_name))
     else:
         monkeypatch.setattr(speech, "_classes", fake_voice.classes)
 

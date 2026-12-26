@@ -11,6 +11,10 @@ Choose a brain in **Settings > Driver**, or with `echodive use NAME [MODEL]`. Bo
 
 `qwen-cloud` is the Qwen that runs at Alibaba. A Qwen on your own Mac is `local`.
 
+**On Windows** all of this is the same, with three differences: you choose with `echodive use`, because there is no
+Settings menu yet. A key goes to the Credential Manager. And `winget install llama.cpp` brings the program that runs a
+model file. A local model that looks at pictures was not tried there yet.
+
 ## Local model
 
 Nothing to set. Echodive first looks for an open server on ports 8080, 1234, 11434, 8000 and 8888. If

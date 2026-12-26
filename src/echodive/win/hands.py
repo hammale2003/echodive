@@ -20,7 +20,7 @@ from . import api, apps, eyes, keys, uia
 from .computer import language_name
 from .sonar import DIALOG, SO_MUCH_MEMORY, WEB, Sonar, name_of, shown, under
 
-APP_OPENS, APP_DRAWS, PAGE_DRAWS = 5.0, 0.4, 1.0  # seconds
+APP_OPENS, APP_DRAWS, PAGE_DRAWS = 15.0, 0.4, 1.0  # seconds. The first time after a start, a PC needs long
 APP_QUITS = {"open": 5.0, "asks": 1.0, "closed": 0.5}  # seconds after which an app that was closed will not do more
 NO_WINDOW = 1.5  # seconds before another window that came to the front is taken as the app that was opened
 CHANGES, AFTER_A_CHANGE = 0.4, 0.06  # how long to wait for a window to answer a press, and then to draw it
@@ -379,6 +379,9 @@ class WinHands:
                     raise RuntimeError("another window came to the front")
                 api.write(line[at : at + AT_ONCE])
                 time.sleep(0.01)
+        window = api.front()  # the last letters may have gone to one that came meanwhile
+        if screen.window and window and window.pid != screen.window.pid and apps.own_name(window) != screen.app:
+            raise RuntimeError("another window came to the front")
         self._pressed()
 
     @staticmethod
@@ -440,26 +443,34 @@ class WinHands:
                 _start(target, target)
             self.drawn = time.monotonic() + PAGE_DRAWS
             return
-        known = {window.id for window in api.windows()}
+        known, before = {window.id for window in api.windows()}, api.front()
         if target.startswith(system.WINDOWS.settings):
             _start(target, target)
             target = self.app_name("Settings", exact=True) or target
         elif not any(api.to_front(window.id) for window in apps.open_as(target) if not window.away):
             _start(target, apps.BY_ID + apps.id_of(target))
         start = time.monotonic()
-        while time.monotonic() - start < APP_OPENS:
+        while not self._came(target, known, before, time.monotonic() - start > NO_WINDOW):
+            if time.monotonic() - start > APP_OPENS or self.stopping.is_set():  # what comes next was meant for it
+                raise RuntimeError(f"{target} has no window yet")
             time.sleep(0.05)
-            window = api.front()
-            if window and apps.own_name(window) == target:
-                break
-            if time.monotonic() - start <= NO_WINDOW:
-                continue
-            if window and window.id not in known:  # the Command Prompt opens in the Terminal
-                break
-            new = [w for w in api.windows() if w.id not in known and not w.aside and min(w.box[2:]) > api.AN_ICON]
-            for behind in [*[w for w in apps.open_as(target) if not w.away], *new][:1]:  # Windows left it there
-                api.to_front(behind.id)
         self.drawn = time.monotonic() + APP_DRAWS
+
+    @staticmethod
+    def _came(target, known, before, late):
+        """Is the window of this app in front? `late`: then another one that came to the front is taken for it, because
+        the Command Prompt opens in the Terminal."""
+        window = api.front()
+        if window and apps.own_name(window) == target:
+            return True
+        if not late:
+            return False
+        if window and (window.id not in known or before and (window.id, window.title) != (before.id, before.title)):
+            return True
+        new = [w for w in api.windows() if w.id not in known and not w.aside and min(w.box[2:]) > api.AN_ICON]
+        for behind in [*[w for w in apps.open_as(target) if not w.away], *new][:1]:  # Windows left it there
+            api.to_front(behind.id)
+        return False
 
     @staticmethod
     def quit(target):

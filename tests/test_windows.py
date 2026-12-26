@@ -2,6 +2,7 @@
 Server 2025 and on Windows 11."""
 
 import importlib
+import threading
 import types
 
 import pytest
@@ -498,6 +499,82 @@ def test_a_piece_for_a_rich_field(monkeypatch):
     monkeypatch.setattr(api, "_asks", asks)
     assert api.put_in(5, "one\ntwo") and got[0] == (api.PUT, 1, "one\r\ntwo")  # 1: ctrl+z takes it away again
     assert not api.put_in(8, "one")
+
+
+def test_a_window_that_comes_while_it_writes_may_have_got_the_last_letters(monkeypatch):
+    pad = Pad(monkeypatch, "")
+    monkeypatch.setattr(apps, "own_name", lambda window: window.kind)
+
+    def comes(kind):  # with the next letters
+        other, write = api.Window(2, 9, kind, "", (0, 0, 200, 90)), pad.write
+        monkeypatch.setattr(api, "front", lambda: pad.screen.window)
+        monkeypatch.setattr(
+            api, "write", lambda words: write(words) or monkeypatch.setattr(api, "front", lambda: other)
+        )
+
+    comes("Teams")
+    with pytest.raises(RuntimeError, match="another window came"):
+        pad.hands.type(pad.screen, pad.at, "hello")
+    comes("Notepad")  # a list of suggestions of the same app is fine
+    pad.hands.type(pad.screen, pad.at, " Sam")
+    assert pad.text == "hello Sam"
+
+
+class Opening:
+    """An app that is started, and what is in front some seconds later."""
+
+    def __init__(self, monkeypatch, now, later=None, after=0.0):
+        self.clock, self.started = 0.0, []
+        there = [now, api.Window(3, 9, "Terminal", "Windows PowerShell", (0, 0, 800, 600))]
+
+        def front():
+            return later if later and self.started and self.clock >= after else now
+
+        clock = types.SimpleNamespace(monotonic=lambda: self.clock, sleep=self.sleep)
+        for part, does in {
+            (hands, "time"): clock, (hands, "_start"): lambda name, target: self.started.append(name),
+            (api, "front"): front, (api, "windows"): lambda **_: [*there, *([front()] if front() not in there else [])],
+            (apps, "own_name"): lambda window: window.kind, (apps, "open_as"): lambda name: [],
+            (apps, "id_of"): lambda name: name, (api, "to_front"): lambda id: True,
+        }.items():  # fmt: skip
+            monkeypatch.setattr(*part, does)
+        self.hands = hands.WinHands({})
+
+    def sleep(self, seconds):
+        self.clock += seconds
+
+
+CHROME = api.Window(1, 7, "Google Chrome", "News", (0, 0, 800, 600))
+
+
+def test_a_slow_app_gets_time_to_open(monkeypatch):
+    its = Opening(monkeypatch, CHROME, api.Window(2, 8, "Notepad", "Untitled", (0, 0, 800, 600)), after=9)
+    its.hands.open("Notepad")
+    assert its.started == ["Notepad"] and 9 <= its.clock < 9.2
+
+
+def test_an_app_without_a_window_ends_the_order(monkeypatch):
+    """What comes next was meant for it, and would go into the window in front."""
+    its = Opening(monkeypatch, CHROME)
+    with pytest.raises(RuntimeError, match="Notepad has no window yet"):
+        its.hands.open("Notepad")
+    assert its.clock > 14
+    its.clock, its.hands.stopping = 0.0, threading.Event()
+    its.hands.stopping.set()
+    with pytest.raises(RuntimeError):
+        its.hands.open("Notepad")
+    assert its.clock < 1
+
+
+@pytest.mark.parametrize("later", [
+    api.Window(3, 9, "Terminal", "Command Prompt", (0, 0, 800, 600)),  # a window that was there, behind the others
+    api.Window(4, 9, "Terminal", "Command Prompt", (0, 0, 800, 600)),  # a new one
+    api.Window(1, 7, "Google Chrome", "Command Prompt", (0, 0, 800, 600)),  # the same one, with another title
+])  # fmt: skip
+def test_the_command_prompt_opens_in_the_terminal(monkeypatch, later):
+    its = Opening(monkeypatch, CHROME, later, after=0.5)
+    its.hands.open("Command Prompt")
+    assert hands.NO_WINDOW <= its.clock < hands.NO_WINDOW + 0.2
 
 
 def test_where_you_put_the_cursor_yourself_it_stays(monkeypatch):
