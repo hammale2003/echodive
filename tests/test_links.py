@@ -12,14 +12,15 @@ from echodive.links import bridge
 
 
 def test_mcp_client_to_hands(diver):
-    with tempfile.TemporaryDirectory(dir="/tmp") as short:  # macOS allows 104 letters for a socket
+    folder = None if sys.platform == "win32" else "/tmp"
+    with tempfile.TemporaryDirectory(dir=folder) as short:  # macOS allows 104 letters for a socket
         _client_to_hands(diver([["done"]]), Path(short))
 
 
 def _client_to_hands(d, tmp_path):
-    path = tmp_path / "link.sock"
+    path = tmp_path / bridge.SOCK.name
     server = bridge.serve(d, path)
-    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    assert sys.platform == "win32" or stat.S_IMODE(os.stat(path).st_mode) == 0o600  # your own folder on a PC
 
     async def talk():
         env = {**os.environ, "ECHODIVE_HOME": str(tmp_path)}

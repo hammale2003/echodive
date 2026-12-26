@@ -6,7 +6,6 @@ import re
 import time
 from dataclasses import dataclass, replace
 
-from ..core.gate import private
 from ..core.layout import FIELDS, inside
 from ..core.screen import CLOSE_WINDOW, Element, Screen
 from ..core.text import clean
@@ -67,17 +66,21 @@ class Sonar:
         if window is None:
             return Screen("Desktop")
         name = apps.name_of(window)
-        if private(name):  # decided before anything is read
-            return Screen(name, window.pid, hidden=True)
+        if apps.is_private(window, name):  # decided before anything is read
+            return Screen(name, window.pid, hidden=True, window=window)
         screen = Screen(name, window.pid, clean(window.title, 100), bounds=window.box, window=window)
         screen.browser = apps.is_browser(window.pid)
         roots = [(self._read(over), Around(dialog=over.kind == DIALOG)) for over in api.above(window)]
         root = self._read(window)
         roots.append((root, Around(window.box, dialog=window.kind == DIALOG)))
         fill(screen, [(root, around) for root, around in roots if root], api.is_large(window.id), api.scale(window.id))
-        if name == apps.START:  # "Shut down" and "Restart" are in there
+        if window.kind == DIALOG and any(e.ref.id == apps.STARTS_ANYTHING for e in screen.elements):
+            screen.app = apps.RUN
+        elif name == apps.START or apps.is_of_windows(window):
             for e in screen.elements:
-                e.risky = e.role == "menuitem"
+                e.risky = _starts_programs(e, name)
+        if not api.may_touch(window.pid):
+            screen.texts.insert(0, "This app runs as administrator. Windows lets no other program touch it.")
         return screen
 
     def _read(self, window):
@@ -107,6 +110,14 @@ class Sonar:
             if not (whole and text.strip()):
                 queue.extend(node.parts)
         return re.sub(r"[ \t]*\n\s*\n\s*", "\n\n", "\n".join(parts))[:MOST_READ]
+
+
+def _starts_programs(el, app):
+    """What you write into the Start menu or into the address of a folder can start any program. "Shut down" is in the
+    Start menu too. A field to search in shows its name inside, and an address does not."""
+    if app == apps.START:
+        return el.role in (*FIELDS, "menuitem")
+    return el.role in FIELDS and not any(part.kind == "Text" for part in el.ref.parts)
 
 
 def _is_waking_up(root):

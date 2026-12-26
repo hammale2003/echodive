@@ -54,8 +54,19 @@ class _Answer(ctypes.Structure):
     ]  # fmt: skip
 
 
+class _Limits(ctypes.Structure):
+    """What may be asked of a group of programs. Only `flags` is used."""
+
+    _fields_ = [
+        ("times", ctypes.c_int64 * 2), ("flags", wintypes.DWORD), ("sizes", ctypes.c_size_t * 2),
+        ("most", wintypes.DWORD), ("place", ctypes.c_size_t), ("rank", wintypes.DWORD * 2),
+        ("traffic", ctypes.c_uint64 * 6), ("memory", ctypes.c_size_t * 4),
+    ]  # fmt: skip
+
+
 THE_LANGUAGE = _Id(0xCF7E00B1, 0x909B, 0x4D95, (ctypes.c_ubyte * 8)(0xA8, 0xF4, 0x61, 0x1F, 0x7C, 0x37, 0x77, 0x02))
 IN_ENGLISH = 0x1001  # the name of a language: "French", and not "français"
+ALL_LIMITS, END_TOGETHER = 9, 0x2000  # of a group of programs: they end when the last one that holds it does
 
 
 def _dll(name):
@@ -102,6 +113,21 @@ def alive(pid):
         return kernel.WaitForSingleObject(wintypes.HANDLE(program), 0) == WAITING
     finally:
         kernel.CloseHandle(wintypes.HANDLE(program))
+
+
+@functools.lru_cache(maxsize=1)
+def _group():
+    kernel = _dll("kernel32")
+    kernel.CreateJobObjectW.restype = wintypes.HANDLE
+    group, limits = wintypes.HANDLE(kernel.CreateJobObjectW(None, None)), _Limits(flags=END_TOGETHER)
+    kernel.SetInformationJobObject(group, ALL_LIMITS, ctypes.byref(limits), ctypes.sizeof(limits))
+    return group
+
+
+def end_with_us(process):
+    """When you close the black window of Echodive, it ends at once and cannot clean up. Windows does it then, or a
+    model would stay in your memory. True when Windows agreed."""
+    return bool(_dll("kernel32").AssignProcessToJobObject(_group(), wintypes.HANDLE(int(process._handle))))
 
 
 def read_key(name):

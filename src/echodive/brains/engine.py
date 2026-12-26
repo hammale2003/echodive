@@ -286,6 +286,10 @@ class Engine:
                 env={**os.environ, "LLAMA_API_KEY": key},  # not on the command line, where anyone can read it
                 **unseen(),
             )  # fmt: skip
+        if sys.platform == "win32":
+            from ..win import computer
+
+            computer.end_with_us(self.process)
         while not _answers(url, key):
             if self.process.poll() is not None or time.monotonic() > end:
                 self._stop()

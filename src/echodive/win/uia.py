@@ -29,6 +29,7 @@ TOO_LATE = -2146233083  # what Windows says when an app took longer than that
 LONGEST = 20000  # characters of a text that is read
 READ_ONLY = 40015  # the number that Windows has for "nobody can write in this text"
 A_DEFAULT = 0x100  # and for the button that Enter presses
+NOT_THIS_WAY = -1.0  # what Windows calls a direction in which nothing is scrolled
 
 
 @dataclass(eq=False)
@@ -283,6 +284,19 @@ def put(node, value):
     return False
 
 
+@_quiet
+def scroll(node, part):
+    """Move what it holds up by this part of what you can see of it, or down when it is below zero. True when that
+    worked."""
+    way = _way(node, "Scroll") if "Scroll" in node.can else None
+    seen = way.CurrentVerticalViewSize if way and way.CurrentVerticallyScrollable else 100
+    if not 0 < seen < 100:
+        return False
+    before = way.CurrentVerticalScrollPercent
+    way.SetScrollPercent(NOT_THIS_WAY, min(max(before + part * seen / (100 - seen) * 100, 0), 100))
+    return way.CurrentVerticalScrollPercent != before
+
+
 # texts
 def flat(text):
     """Windows ends its lines with two signs, or with the wrong one. A model gets one, and so do our own counts."""
@@ -311,6 +325,8 @@ def text(node, most=LONGEST):
 
 def written(node):
     """What was written in it when the window was read. Only what did not come along then is asked for."""
+    if node.secret:
+        return ""
     return flat(node.value)[:LONGEST] if node.value or "Value" in node.can and node.toolkit == "Chrome" else text(node)
 
 

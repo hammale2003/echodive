@@ -1,0 +1,30 @@
+<!doctype html><meta charset=utf-8><title>Test page</title>
+<style>body{font:15px Segoe UI;margin:12px} [contenteditable]{border:1px solid #999;padding:4px;margin:4px 0}</style>
+<h1 style="margin:0">Shop</h1><p id=log>nothing yet</p>
+<label>Name <input id=n></label> <label>Find <input type=search></label> <label>Secret <input type=password value=abc></label>
+<input value=fixed readonly aria-label=Fixed><br>
+<label>Message <textarea rows=3>one
+two</textarea></label>
+<div contenteditable role=textbox aria-label="Body" aria-multiline=true id=body><div>Dear all</div><div>second line</div></div>
+<div contenteditable role=textbox aria-label="Chat" aria-multiline=true id=chat></div>
+<label><input type=checkbox onchange="say('box '+this.checked)"> Remember me</label>
+<label>Size <select onchange="say('size '+this.value)"><option>Small<option>Medium<option>Large</select></label>
+<button onclick="say('sent')">Send it</button> <button onclick="say('deleted')">Delete account</button>
+<div role=button tabindex=0 onclick="say('div')" style="display:inline-block;border:1px solid">A div button</div>
+<a href="#there" onclick="say('link')">A link</a>
+<button aria-label="Play" onclick="this.ariaLabel=this.ariaLabel=='Play'?'Pause':'Play';say('now '+this.ariaLabel)">&#9654;</button>
+<ul role=listbox aria-label=Choices style="margin:4px"><li role=option tabindex=0 onclick="pick(this)">Red<li role=option tabindex=0 onclick="pick(this)">Green</ul>
+<label>Volume <input type=range min=0 max=100 value=20 oninput="say('volume '+this.value)"></label>
+<div role=slider id=seek tabindex=0 aria-label="Seek slider" style="width:300px;height:14px;background:#ccc"></div>
+<div style="height:2500px">long</div><p>The very end of the page</p>
+<script>
+function say(t){document.querySelector('#log').textContent=t}
+function pick(li){for(const o of li.parentNode.children)o.ariaSelected=o==li;say('picked '+li.textContent.trim())}
+const chat=document.querySelector('#chat'),seek=document.querySelector('#seek')
+chat.onkeydown=e=>{if(e.key=='Enter'&&!e.shiftKey){e.preventDefault();say('CHAT SENT '+chat.innerText);chat.innerText=''}}
+let at=42;function show(){seek.ariaValueMin=0;seek.ariaValueMax=634;seek.ariaValueNow=at
+seek.ariaValueText=Math.floor(at/60)+' minutes '+Math.floor(at%60)+' seconds of 10 minutes 34 seconds'}
+seek.onclick=e=>{at=Math.round((e.clientX-seek.getBoundingClientRect().left)/300*634);show();say('seek '+at)}
+seek.onkeydown=e=>{const d={ArrowRight:5,ArrowLeft:-5}[e.key];if(d){at=Math.max(0,Math.min(634,at+d));show()}}
+show()
+</script>

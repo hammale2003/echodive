@@ -242,6 +242,8 @@ def _type(text, el, app):
         return ASK, "a line break may submit something"
     if el.role not in FIELDS:
         return ASK, "this is not a known text field"
+    if el.risky:
+        return ASK, "what is written there can start a program"
     return OK, ""
 
 

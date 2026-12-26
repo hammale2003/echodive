@@ -9,7 +9,7 @@ import threading
 import time
 
 import pytest
-from programs import program, takes_no_space
+from programs import empty_file, program
 
 from echodive.brains import BrainError, engine, openai
 from echodive.brains.base import NoRoom
@@ -36,9 +36,7 @@ HTTPServer(("127.0.0.1", port), H).serve_forever()
 def model(folder, name, size=engine.SMALLEST):
     path = folder / f"{name}.gguf"
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "wb") as f:
-        takes_no_space(f)
-        f.truncate(size)
+    empty_file(path, size)
     return path
 
 

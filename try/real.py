@@ -1,0 +1,593 @@
+"""The hands of Echodive in real programs of Windows. One part for each machine, and everything is printed."""
+
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import traceback
+from pathlib import Path
+
+from echodive.config import defaults
+from echodive.core import gate
+from echodive.core.language import Move
+from echodive.win import api, apps, uia
+from echodive.win.hands import WinHands
+
+api.in_pixels()
+SHOTS = Path("shots")
+SHOTS.mkdir(exist_ok=True)
+BAD, START = [], time.monotonic()
+hands = WinHands(defaults() | {"mode": "act"})
+
+
+def good(ok, what, more=""):
+    print(f"{'PASS' if ok else 'FAIL'}  {what}{f'   {more!r}' if more != '' else ''}", flush=True)
+    if not ok:
+        BAD.append(what)
+    return ok
+
+
+def part(name):
+    print(f"\n===== {name} (at {time.monotonic() - START:.1f} s)", flush=True)
+
+
+def shot(name):
+    from PIL import ImageGrab
+
+    ImageGrab.grab(all_screens=True).save(SHOTS / f"{name}.png")
+
+
+def see(what, show=True):
+    start = time.perf_counter()
+    screen = hands.look()
+    took = (time.perf_counter() - start) * 1000
+    kind = screen.window and (screen.window.kind, screen.window.title, screen.window.box)
+    print(f"\n--- {what}: {screen.app!r}, {len(screen.elements)} things in {took:.0f} ms, {kind}")
+    if show:
+        print(screen.render(lists=True, places=True))
+        print("KEYS", {e.label or e.role: e.keys for e in screen.elements if e.keys})
+        print("RISKY", [f"{e.role} {e.label}" for e in screen.elements if e.risky])
+        print("GATE", {f"{e.role} {e.label}": gate.check(Move("click", e.id), screen)[1]
+                       for e in screen.elements if gate.check(Move("click", e.id), screen)[0] != gate.OK})  # fmt: skip
+    sys.stdout.flush()
+    return screen
+
+
+def find(screen, label=None, role=None, most=None):
+    fits = [e for e in screen.elements if (label is None or e.label == label) and (role is None or e.role == role)]
+    if not fits and label:
+        fits = [e for e in screen.elements if label in e.label and (role is None or e.role == role)]
+    return max(fits, key=lambda e: e.rect[2] * e.rect[3], default=None) if most else next(iter(fits), None)
+
+
+def until(ask, seconds=5):
+    end = time.monotonic() + seconds
+    while not (got := ask()) and time.monotonic() < end:
+        time.sleep(0.1)
+    return got
+
+
+def tries(what, f, *args, wants=None, **more):
+    """Do it, say how long it took, and what went wrong."""
+    start = time.perf_counter()
+    try:
+        got = f(*args, **more)
+        ok = True if wants is None else wants(got)
+    except Exception as e:
+        got, ok = f"{type(e).__name__}: {e}", False
+        if not isinstance(e, RuntimeError):
+            traceback.print_exc(file=sys.stdout)
+    good(ok, f"{what} ({(time.perf_counter() - start) * 1000:.0f} ms)", got if got is not None else "")
+    return got
+
+
+def windows(what=""):
+    print("WINDOWS", what)
+    here = api.user32.GetForegroundWindow()
+    for a in api.windows(folded=True):
+        name = apps.own_name(a)
+        print(f"  {'>' if a.id == here else ' '} {a.id} {a.kind!r} {a.title[:50]!r} {name!r} {a.box} top={a.on_top} "
+              f"aside={a.aside} away={a.away} {os.path.basename(api.exe_of(a.pid))} touch={api.may_touch(a.pid)}")
+    print("  front():", api.front() and api.front().title, flush=True)
+
+
+def no_first_start():
+    """A new Windows 11 begins with questions over the whole screen. Take them away on this test machine."""
+    if any(a.kind == "Shell_OOBEProxy" for a in api.windows()):
+        for exe in ("WWAHost.exe", "UserOOBEBroker.exe", "CloudExperienceHostBroker.exe"):
+            r = subprocess.run(["taskkill", "/f", "/im", exe], capture_output=True, text=True)
+            print("first start:", exe, (r.stdout + r.stderr).strip())
+        if not until(lambda: not any(a.kind == "Shell_OOBEProxy" for a in api.windows()), 3):
+            print("first start: starting the desktop again")
+            subprocess.run(["taskkill", "/f", "/im", "explorer.exe"], capture_output=True)
+            time.sleep(1)
+            subprocess.Popen(["explorer.exe"])
+            time.sleep(6)
+
+
+ALL = "Bonjour, ça marche : é à ç € 123\nZweite Zeile, 你好 😀 fin"
+
+
+def notepad():
+    part("the names of the apps")
+    start = time.perf_counter()
+    names = apps.installed()
+    print(f"{len(names)} names in {(time.perf_counter() - start) * 1000:.0f} ms")
+    print({name: app.id for name, app in list(names.items())[:200]})
+    for said, wants in (("notepad", "Notepad"), ("note pad", "Notepad"), ("file explorer", "File Explorer"),
+                        ("the settings", "Settings"), ("edge", "Microsoft Edge"), ("explorer", None)):  # fmt: skip
+        got = hands.app_name(said)
+        good(wants is None or got == wants, f"{said!r} is an app", got)
+    part("Notepad: open, read, type, correct")
+    tries("open Notepad", hands.open, "Notepad")
+    screen = see("Notepad")
+    windows("with Notepad")
+    good(screen.app == "Notepad", "the window is of Notepad", screen.app)
+    area = find(screen, role="textarea")
+    if not good(area is not None, "there is a place to write"):
+        return
+    now = lambda: uia.text(uia.again(area.ref))  # noqa: E731
+    tries("type two lines with accents", hands.type, screen, area, ALL)
+    good(until(lambda: now() == ALL, 2), "they are there", now())
+    tries("change one word", hands.replace, screen, area, "marche", "roule")
+    good(until(lambda: now() == ALL.replace("marche", "roule"), 2), "only that word changed", now())
+    tries("change a word behind a smiley", hands.replace, screen, area, "fin", "end")
+    good(until(lambda: now() == ALL.replace("marche", "roule").replace("fin", "end"), 2), "that one too", now())
+    tries("take a word away", hands.replace, screen, area, "Zweite ", "")
+    good(until(lambda: "\nZeile" in now(), 2), "it is gone", now())
+    tries("write more", hands.type, screen, area, "\nmore")
+    good(until(lambda: now().endswith("end\nmore"), 2), "it stands at the end", now())
+    tries("write all of it again", hands.replace, screen, area, "", "All new")
+    good(until(lambda: now() == "All new", 2), "only that is there", now())
+    screen = see("with the text", show=False)
+    at = hands.cursor(screen)
+    good(at is not None and at.id == find(screen, role="textarea").id, "the cursor is in it", at and at.line())
+    hands.press(screen, "ctrl+a")
+    time.sleep(0.1)
+    good(hands.meant(screen)[1] == "All new", "what is marked is known", hands.meant(screen))
+    good(hands.read(screen).strip().startswith("All new"), "the whole window as text", hands.read(screen))
+    good(hands.same_window(screen) and hands.still_there(area), "it is still there")
+    good(hands.still_writes_in(screen, area), "the keys go there")
+    good(hands.language("Ceci est une phrase en français, assez longue.") == "French", "the language of a text")
+    picture = tries("a picture of the window", hands.picture, screen, wants=bool)
+    print("picture", len(picture.data) // 1000, "kB", picture.size, picture.box)
+    shot("notepad")
+    part("Notepad: its menu")
+    menu = find(screen, "File")
+    if good(menu is not None, "there is a menu File", menu and menu.line()):
+        hands.stopping.clear()
+        tries("open it", hands.click, screen, menu)
+        hands.settle()
+        screen = see("the menu File")
+        shot("notepad-menu")
+        item = find(screen, "New", "menuitem") or find(screen, role="menuitem")
+        good(item is not None, "its entries are there", [e.label for e in screen.elements if e.role == "menuitem"])
+        print("keys_of", [(e.label, hands.keys_of(e)) for e in screen.elements if e.role == "menuitem"])
+        hands.press(screen, "escape")
+        time.sleep(0.4)
+        screen = see("the menu is closed", show=False)
+        good(not [e for e in screen.elements if e.role == "menuitem"], "the menu is closed again")
+    part("Notepad: scroll and close")
+    area = find(screen, role="textarea")
+    hands.replace(screen, area, "", "\n".join(f"line {n}" for n in range(1, 81)))
+    tries("scroll up", hands.scroll, screen, "up")
+    tries("quit asks first", hands.quit, "Notepad", wants=lambda got: got is None or "may be asking" in str(got))
+    windows("after quit")
+    screen = see("the question")
+    shot("notepad-question")
+    no = next((e for e in screen.elements if re.search(r"don.t save", e.label, re.I)), None)
+    if no:
+        good(gate.check(Move("click", no.id), screen)[0] == gate.ASK, "not saving is asked about",
+             gate.check(Move("click", no.id), screen))  # fmt: skip
+        good(gate.check(Move("press", text="alt+n"), screen)[0] == gate.ASK, "and its shortcut too")
+        tries("press it", hands.click, screen, no)
+        good(until(lambda: "Notepad" not in {apps.own_name(a) for a in api.windows()}, 4), "Notepad is closed")
+    print("quit again:", hands.quit("Notepad"))
+
+
+def browser(exe, *flags):
+    page = (Path(__file__).parent / "page.html").resolve()
+    part(f"a page in {exe}")
+    subprocess.Popen([exe, *flags, page.as_uri()])
+    until(lambda: (a := api.front()) and "Test page" in a.title, 40)
+    screen = see("at once")
+    windows("with the browser")
+    time.sleep(1.5)
+    screen = see("the page a moment later")
+    shot("page")
+    good(screen.browser, "it is a browser")
+    good("page.html" in screen.page, "the address of the page", screen.page)
+    log = lambda: next((t for t in hands.look().texts), "")  # noqa: E731
+    says = lambda text: until(lambda: any(text in t for t in hands.look().texts), 3)  # noqa: E731
+    field = lambda name: find(hands.look(), name)  # noqa: E731
+    good(find(screen, "Secret") is not None and find(screen, "Secret").secure, "the password field is known")
+    good(find(screen, "Fixed") is None, "what nobody can write in is no field")
+    part("the page: write")
+    name = find(screen, "Name")
+    tries("write a name", hands.type, screen, name, "Sam Blue")
+    good(until(lambda: field("Name").text == "Sam Blue", 2), "it is there", field("Name").text)
+    tries("write another one", hands.type, screen, name, "Ada")
+    good(until(lambda: field("Name").text == "Ada", 2), "it took its place", field("Name").text)
+    message = find(screen, "Message")
+    good(message and message.role == "textarea", "a field with lines", message and message.line())
+    tries("correct one word of the message", hands.replace, screen, message, "two", "three")
+    good(until(lambda: field("Message").text == "one\nthree", 2), "only that word", field("Message").text)
+    tries("write two more lines", hands.type, screen, message, "\nfour\nfive")
+    good(until(lambda: field("Message").text == "one\nthree\nfour\nfive", 2), "at its end", field("Message").text)
+    body = find(screen, "Body")
+    good(body and body.role == "textarea", "a letter that is a part of the page", body and body.line())
+    tries("correct one word of the letter", hands.replace, screen, body, "second", "third")
+    good(until(lambda: "third line" in field("Body").text, 2), "only that word", field("Body").text)
+    tries("write above it", hands.type, screen, body, "Hello\n", top=True)
+    good(until(lambda: field("Body").text.startswith("Hello"), 2), "it is above", field("Body").text)
+    chat = find(screen, "Chat")
+    tries("two lines in a chat", hands.type, screen, chat, "first\nsecond")
+    good(until(lambda: field("Chat").text.strip() == "first\nsecond", 2), "nothing was sent", field("Chat").text)
+    good(not any("SENT" in t for t in hands.look().texts), "really nothing", log())
+    part("the page: press")
+    for label, wants in (("A div button", "div"), ("Remember me", "box true"), ("Send it", "sent"), ("Play", "now Pause"),
+                         ("Green", "picked Green"), ("A link", "link")):  # fmt: skip
+        screen = hands.look()
+        if good((el := find(screen, label)) is not None, f"{label} is on the map", el and el.line()):
+            tries(f"press {label}", hands.click, screen, el)
+            good(says(wants), f"the page says {wants}", log())
+    screen = hands.look()
+    good((el := find(screen, "Remember me")) and el.value == "on", "the box is on", el and el.line())
+    print("Pause:", (el := find(screen, "Pause")) and el.line(), "| Green:", (el := find(screen, "Green")) and el.line())
+    for label in ("Delete account", "Send it"):
+        good(gate.check(Move("click", find(screen, label).id), screen)[0] == gate.ASK, f"{label} is asked about")
+    size = find(screen, "Size")
+    if good(size is not None, "the list of sizes", size and size.line()):
+        tries("open it", hands.click, screen, size)
+        hands.settle()
+        time.sleep(0.3)
+        screen = see("the list is open")
+        shot("page-list")
+        if good((large := find(screen, "Large")) is not None, "Large is there", large and large.line()):
+            tries("choose it", hands.click, screen, large)
+            good(says("size Large"), "the page says size Large", log())
+    screen = hands.look()
+    part("the page: slide")
+    volume = find(screen, "Volume")
+    tries("volume to 70", hands.set, screen, volume, "70", wants=lambda got: got == "70")
+    good(says("volume 70"), "the page knows it", log())
+    tries("volume 10 less", hands.set, screen, find(hands.look(), "Volume"), "-10", wants=lambda got: got == "60")
+    seek = find(screen, "Seek slider")
+    print(seek and seek.line())
+    tries("the video to 540", hands.set, screen, seek, "540", wants=lambda got: "minutes" in got)
+    print(find(hands.look(), "Seek slider").line())
+    part("the page: scroll, read, look")
+    text = tries("read all of it", hands.read, screen, wants=lambda got: "The very end" in got and "Dear all" in got)
+    good("abc" not in text, "no password in it")
+    before = find(hands.look(), "Name").rect
+    tries("scroll down", hands.scroll, screen, "down")
+    time.sleep(0.5)
+    after = hands.look()
+    good(find(after, "Name") is None or find(after, "Name").rect != before, "it moved")
+    tries("scroll up", hands.scroll, screen, "up")
+    time.sleep(0.5)
+    screen = hands.look()
+    good(find(screen, "Name") and find(screen, "Name").rect == before, "it came back", find(screen, "Name") and find(screen, "Name").rect)
+    picture = tries("a picture", hands.picture, screen, wants=bool)
+    print("picture", len(picture.data) // 1000, "kB", picture.size)
+    send = find(screen, "Send it")
+    good(len(hands.close_up(screen, send)) > 20, "a picture of one button")
+    x, y, w, h = send.rect
+    at = hands.what_is_at(screen, (x + w / 2, y + h / 2))
+    good(at.label == "Send it", "what is at that place", at.line())
+    part("the page: a right click")
+    link = find(screen, "A link")
+    tries("right click", hands.click, screen, link, "right")
+    time.sleep(0.6)
+    screen = see("the menu of the right click")
+    shot("page-right")
+    good(len([e for e in screen.elements if e.role == "menuitem"]) > 3, "its entries are there")
+    hands.press(screen, "escape")
+    time.sleep(0.4)
+    part("the browser itself")
+    second = Path("second.html").resolve()
+    second.write_text("<!doctype html><title>Second page</title><h1>Second</h1><button>Hello</button>", encoding="utf-8")
+    tries("open an address", hands.open, second.as_uri())
+    until(lambda: "Second page" in (api.front() or api.Window(0, 0, "", "", ())).title, 8)
+    screen = see("the second page")
+    good("second.html" in screen.page, "its address", screen.page)
+    tab = find(screen, "Test page", "radio")
+    if good(tab is not None, "the tab of the first page", tab and tab.line()):
+        tries("go back to it", hands.click, screen, tab)
+        good(until(lambda: "Test page" in api.front().title, 4), "it is in front")
+    screen = hands.look()
+    tries("a new tab with the keys", hands.press, screen, "ctrl+t")
+    time.sleep(1.5)
+    screen = see("a new tab")
+    bar = next((e for e in screen.elements if e.role in ("textfield", "combobox", "searchfield") and re.search("ddress", e.label)), None)
+    if good(bar is not None, "the field for the address", bar and bar.line()):
+        tries("write an address", hands.type, screen, bar, second.as_uri())
+        good(gate.check(Move("press", text="enter"), hands.look(), last_typed=bar)[0] == gate.OK, "enter is fine there",
+             gate.check(Move("press", text="enter"), hands.look(), last_typed=bar))  # fmt: skip
+        hands.press(screen, "enter")
+        good(until(lambda: "Second page" in api.front().title, 5), "it went there", api.front().title)
+    app = apps.own_name(api.front())
+    tries("quit it", hands.quit, app)
+    windows("after quit")
+
+
+def files():
+    home = Path("C:/work/Things")
+    home.mkdir(parents=True, exist_ok=True)
+    for name in ("letter.txt", "list.txt", "report.final.txt"):
+        (home / name).write_text(f"This is {name}", encoding="utf-8")
+    (home / "Old").mkdir(exist_ok=True)
+    part("the Explorer")
+    tries("open it", hands.open, "File Explorer")
+    see("File Explorer")
+    windows("with the Explorer")
+    os.startfile(home)
+    until(lambda: (a := api.front()) and "Things" in a.title, 10)
+    time.sleep(1)
+    screen = see("the folder Things")
+    shot("files")
+    good(screen.app == "File Explorer", "its name", screen.app)
+    row = find(screen, "letter.txt") or find(screen, "letter")
+    if not good(row is not None, "a file", row and row.line()):
+        return
+    tries("choose a file", hands.click, screen, row)
+    time.sleep(0.3)
+    screen = see("a file is chosen")
+    good(find(screen, row.label).value == "selected", "it is chosen", find(screen, row.label).line())
+    good("letter" in hands.read(screen), "the window as text", hands.read(screen)[:600])
+    part("the Explorer: the fields in which a program can be started")
+    for e in screen.elements:
+        if e.role in ("textfield", "searchfield", "combobox", "textarea"):
+            print(" ", e.line(), "risky" if e.risky else "fine", gate.check(Move("type", e.id, "cmd"), screen))
+    part("the Explorer: a new name")
+    hands.press(screen, "f2")
+    time.sleep(0.6)
+    screen = see("the name can be changed")
+    shot("files-rename")
+    at = hands.cursor(screen)
+    good(at is not None and at.role in ("textfield", "textarea"), "the cursor is in the name", at and at.line())
+    if at:
+        print("may write", gate.check(Move("type", at.id, "note.txt"), screen))
+        tries("write another name", hands.type, screen, at, "note.txt")
+        time.sleep(0.2)
+        hands.press(screen, "enter")
+        good(until(lambda: (home / "note.txt").exists() or (home / "note.txt.txt").exists(), 3), "the file has the new name",
+             sorted(p.name for p in home.iterdir()))  # fmt: skip
+    part("the Explorer: a right click")
+    screen = hands.look()
+    row = find(screen, "list.txt") or find(screen, "list")
+    tries("right click", hands.click, screen, row, "right")
+    time.sleep(1.2)
+    screen = see("the menu")
+    shot("files-right")
+    windows("with the menu")
+    delete = find(screen, "Delete")
+    if good(delete is not None, "Delete is in it", delete and delete.line()):
+        good(gate.check(Move("click", delete.id), screen)[0] == gate.ASK, "it is asked about", delete.keys)
+    hands.press(screen, "escape")
+    time.sleep(0.5)
+    part("the Explorer: open a file")
+    screen = hands.look()
+    row = find(screen, "list.txt") or find(screen, "list")
+    tries("open it with a double click", hands.click, screen, row, "double")
+    good(until(lambda: "list" in api.front().title and "Things" not in api.front().title, 6), "it is open", api.front().title)
+    windows("with the file")
+    print("quit the app of the file:", apps.own_name(api.front()))
+    tries("quit it", hands.quit, apps.own_name(api.front()))
+    part("Run, and the Start menu")
+    os.startfile(home)
+    time.sleep(1.5)
+    screen = hands.look()
+    hands.press(screen, "win+r")
+    time.sleep(1.2)
+    screen = see("the Run window")
+    shot("run")
+    good(screen.app == "Run", "it is known", screen.app)
+    for e in screen.elements:
+        if e.role in ("textfield", "combobox", "popup"):
+            print(" ", e.line(), gate.check(Move("type", e.id, "cmd"), screen), gate.check(Move("press", text="enter"), screen, last_typed=e))
+    hands.press(screen, "escape")
+    time.sleep(0.6)
+    screen = hands.look()
+    hands.press(screen, "win")
+    time.sleep(2)
+    screen = see("the Start menu")
+    shot("start")
+    windows("with the Start menu")
+    good(screen.app == "Start", "it is known", screen.app)
+    api.write("notepad")
+    time.sleep(2.5)
+    screen = see("a search in it")
+    shot("start-search")
+    api.press([(0x1B, False)])
+    time.sleep(0.8)
+    part("close it")
+    tries("quit the Explorer", hands.quit, "File Explorer")
+    windows("after quit")
+    good(any(True for _ in [api.user32.FindWindowExW(None, None, "Shell_TrayWnd", None)] if _), "the desktop is still there")
+
+
+def settings():
+    part("the settings")
+    tries("open a page of them", hands.open, "ms-settings:sound")
+    time.sleep(1)
+    screen = see("the sound")
+    windows("with the settings")
+    shot("settings")
+    good(screen.app == "Settings", "their name", screen.app)
+    tries("open another page", hands.open, "ms-settings:display")
+    time.sleep(1.5)
+    screen = see("the display")
+    row = find(screen, "Personalization")
+    if good(row is not None, "a page in the list", row and row.line()):
+        tries("go there", hands.click, screen, row)
+        time.sleep(1.5)
+        screen = see("personalization")
+        shot("settings-other")
+        print("popups", [e.line() for e in screen.elements if e.role == "popup"])
+        print("switches", [e.line() for e in screen.elements if e.role == "checkbox"])
+        tries("scroll", hands.scroll, screen, "down")
+    tries("quit them", hands.quit, "Settings")
+    windows("after quit")
+    part("the calculator")
+    if "Calculator" in apps.installed():
+        tries("open it", hands.open, "Calculator")
+        time.sleep(1.5)
+        screen = see("the calculator")
+        shot("calculator")
+        for name in ("Seven", "Plus", "Five", "Equals"):
+            if good((el := find(screen, name, "button")) is not None, f"{name} is there"):
+                tries(f"press {name}", hands.click, screen, el)
+                time.sleep(0.2)
+        good(until(lambda: "12" in " ".join(hands.look().texts), 3), "it says 12", hands.look().texts)
+        tries("quit it", hands.quit, "Calculator")
+        windows("after quit")
+    part("the task manager and the terminal")
+    for name in ("Task Manager", "Command Prompt", "Windows PowerShell", "Terminal", "Paint", "Snipping Tool"):
+        if name not in apps.installed():
+            print("not here:", name)
+            continue
+        tries(f"open {name}", hands.open, name)
+        time.sleep(1.5)
+        screen = see(name, show=name in ("Task Manager", "Paint"))
+        print("  gate for typing:", gate.check(Move("press", text="enter"), screen), "app", screen.app)
+        shot(name.replace(" ", "-"))
+        tries(f"quit {name}", hands.quit, apps.own_name(api.front()))
+    windows("at the end")
+
+
+def bar():
+    import echodive.win.app as win_app
+    from echodive import brains
+    from echodive.sim import ScriptedBrain
+
+    brain = ScriptedBrain(
+        [
+            ["open Notepad\n"], ['type 1 "hello"\n'], ['done "It is written." seen "hello"'],
+            ['ask "Which word should I write?"\n'], ['type 1 " there"\n'], ['done "It is written." seen "there"'],
+        ]
+    )  # fmt: skip
+    app = win_app.App()
+    app.cfg["mode"] = "act"
+    app.diver.make_brain = lambda cfg, name: brain
+    bar_ = app.bar
+    api.user32.SetWindowDisplayAffinity(bar_.id, 0)  # so that it is on the pictures of this test
+
+    def click(widget):
+        x, y = widget.winfo_rootx() + widget.winfo_width() // 2, widget.winfo_rooty() + widget.winfo_height() // 2
+        api.move(x, y)
+        time.sleep(0.05)
+        for event in api.LEFT:
+            api.mouse(event)
+            time.sleep(0.03)
+
+    def you():
+        try:
+            part("the bar")
+            time.sleep(4)
+            shot("bar")
+            windows("with the bar")
+            print("status:", app.status(), "| practice:", bar_.practice)
+            before = api.user32.GetForegroundWindow()
+            click(bar_.tick)
+            time.sleep(0.3)
+            good(app.cfg["mode"] == "act" or bar_.practice is False, "the button changes to the real thing", app.cfg["mode"])
+            good(api.user32.GetForegroundWindow() == before, "a button of the bar takes no keys")
+            click(bar_.field)
+            time.sleep(0.3)
+            good(api.user32.GetForegroundWindow() == bar_.id, "a click in its field takes them")
+            api.write("open Notepad and write hello")
+            time.sleep(0.3)
+            shot("bar-writes")
+            api.press([(0x0D, False)])
+            time.sleep(0.4)
+            print("while it works:", app.status())
+            shot("bar-works")
+            text = lambda: next((e.text for e in hands.look().elements if e.role == "textarea"), "")  # noqa: E731
+            good(until(lambda: text() == "hello", 15), "Notepad says hello", text())
+            until(lambda: app.diver.status == "ready", 8)
+            print("at the end:", app.status(), "| result:", app.diver.last_result)
+            shot("bar-done")
+            windows("after the first order")
+            part("a question in the bar")
+            click(bar_.field)
+            time.sleep(0.2)
+            api.write("write one more word")
+            api.press([(0x0D, False)])
+            good(until(lambda: bar_.question is not None, 10), "it asks", bar_.question and bar_.question.parts)
+            time.sleep(0.5)
+            shot("bar-asks")
+            api.write("there")
+            time.sleep(0.2)
+            api.press([(0x0D, False)])
+            good(until(lambda: "there" in text(), 10), "the answer came through", text())
+            until(lambda: app.diver.status == "ready", 8)
+            print("at the end:", app.status(), "| result:", app.diver.last_result)
+            part("yes and no")
+            answers = []
+            asks = lambda: answers.append(app.diver.ask("confirm", "", {"what": "Click “Send it”", "app": "Mail", "why": "it sends something", "written": ["See you at 8, and bring the papers"]}))  # noqa: E731, E501
+            threading.Thread(target=asks, daemon=True).start()
+            until(lambda: bar_.question, 4)
+            time.sleep(0.6)
+            shot("bar-confirm")
+            yes = bar_.choice.winfo_children()[0]
+            click(yes)
+            good(until(lambda: answers, 4) == [True], "a click on Yes says yes", answers)
+            part("Esc Esc")
+            brain.turns[:] = [["wait 5\n"], ["wait 5\n"], ["wait 5\n"], ['done "x"']]
+            threading.Thread(target=app.go, args=("wait for a while and tell me",), daemon=True).start()
+            time.sleep(1.5)
+            print("busy:", app.diver.status)
+            api._ours["escape"] = -9
+            for _ in range(2):
+                api.send(api._key(0x1B))
+                time.sleep(0.08)
+                api.send(api._key(0x1B, 0, api.UP))
+                time.sleep(0.08)
+            api._ours["escape"] = -9
+            good(until(lambda: app.diver.status == "ready", 4), "Esc Esc stops it", (app.diver.status, app.diver.last_result))
+            shot("bar-stopped")
+        except Exception:
+            traceback.print_exc(file=sys.stdout)
+            BAD.append("the bar broke")
+        finally:
+            sys.stdout.flush()
+            app.leave()
+
+    threading.Thread(target=you, daemon=True).start()
+    bar_.run()
+    print("brains:", brains is not None, "| prompts:", len(brain.prompts))
+    print(brain.prompts[0][:1500] if brain.prompts else "none")
+
+
+def edge():
+    root = os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")
+    exe = next(p for p in (rf"{root}\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p))
+    browser(exe, "--no-first-run", f"--user-data-dir={os.path.abspath('edge-profile')}")
+
+
+def firefox():
+    profile = Path("firefox-profile")
+    profile.mkdir(exist_ok=True)
+    prefs = {"browser.aboutwelcome.enabled": False, "browser.startup.homepage_override.mstone": "ignore",
+             "datareporting.policy.dataSubmissionEnabled": False, "termsofuse.bypassNotification": True,
+             "browser.preonboarding.enabled": False, "browser.shell.checkDefaultBrowser": False}  # fmt: skip
+    (profile / "user.js").write_text("\n".join(f'user_pref("{k}", {str(v).lower() if isinstance(v, bool) else repr(v)});' for k, v in prefs.items()).replace("'", '"'))
+    browser(r"C:\Program Files\Mozilla Firefox\firefox.exe", "-no-remote", "-profile", str(profile.resolve()))
+
+
+if __name__ == "__main__":
+    uia.start()
+    windows("at the start")
+    no_first_start()
+    try:
+        globals()[sys.argv[1]]()
+    except Exception:
+        traceback.print_exc(file=sys.stdout)
+        BAD.append("the part broke")
+        shot("broken")
+        windows("when it broke")
+    print(f"\n{len(BAD)} went wrong: {BAD}", flush=True)
+    os._exit(0)

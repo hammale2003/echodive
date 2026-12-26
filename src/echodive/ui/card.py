@@ -37,16 +37,6 @@ class EchodiveChoice(NSView):
         return True
 
 
-def parts(question):
-    """What it wants to do, where and why, and the words that go out."""
-    d = question.details
-    if not d:
-        first, _, rest = question.text.partition("\n\n")
-        return first, rest, ""
-    why = "" if d["why"].startswith("the button says") else f". {d['why'][:1].upper()}{d['why'][1:]}"
-    return f"{d['what']}?", f"In {d['app']}{why}", "\n".join(f"“{text}”" for text in d["written"])
-
-
 class Card:
     def __init__(self):
         self.window, self.question, self.since = None, None, 0.0
@@ -84,7 +74,7 @@ class Card:
         inside = self.window.contentView()
         for view in list(inside.subviews()):
             view.removeFromSuperview()
-        title, about, written = parts(question)
+        title, about, written = question.parts
         lines = [
             _text(title, 15, 1.0, 3, bold=True),
             about and _text(about, 12, 0.68, 6),

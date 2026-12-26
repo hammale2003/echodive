@@ -75,6 +75,7 @@ user32 = _Dll(
     GetKeyNameTextW=(ctypes.c_int, w.LONG, w.LPWSTR, ctypes.c_int),
     GetLastInputInfo=(w.BOOL, POINTER(_LastInput)),
     GetMessageW=(ctypes.c_int, POINTER(w.MSG), w.HWND, w.UINT, w.UINT),
+    GetSystemMetrics=(ctypes.c_int, ctypes.c_int),
     GetWindowLongW=(w.LONG, w.HWND, ctypes.c_int),
     GetWindowRect=(w.BOOL, w.HWND, POINTER(w.RECT)),
     GetWindowTextW=(ctypes.c_int, w.HWND, w.LPWSTR, ctypes.c_int),
@@ -117,7 +118,11 @@ advapi32 = _Dll(
     GetTokenInformation=(w.BOOL, w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD, POINTER(w.DWORD)),
     OpenProcessToken=(w.BOOL, w.HANDLE, w.DWORD, POINTER(w.HANDLE)),
 )
-dwmapi = _Dll("dwmapi", DwmGetWindowAttribute=(w.LONG, w.HWND, w.DWORD, ctypes.c_void_p, w.DWORD))
+dwmapi = _Dll(
+    "dwmapi",
+    DwmGetWindowAttribute=(w.LONG, w.HWND, w.DWORD, ctypes.c_void_p, w.DWORD),
+    DwmSetWindowAttribute=(w.LONG, w.HWND, w.DWORD, ctypes.c_void_p, w.DWORD),
+)
 version = _Dll(
     "version",
     GetFileVersionInfoSizeW=(w.DWORD, w.LPCWSTR, ctypes.c_void_p),
@@ -130,7 +135,7 @@ DESKTOP = ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd")  # t
 UNSEEN = (*DESKTOP, "DummyDWMListenerWindow", "EdgeUiInputTopWndClass", "PseudoConsoleWindow", "WindowsDashboard",
           "tooltips_class32", "TaskListThumbnailWnd", "ForegroundStaging")  # fmt: skip
 ON_TOP, ASIDE = 0x8, 0x80 | 0x8000000 | 0x20  # styles: above all others, and a tool, a list or a drawing on the screen
-CLOAKED, AS_SEEN = 14, 9  # hidden although it says that it is there, and its edges without the shadow
+CLOAKED, AS_SEEN, CORNERS = 14, 9, 33  # hidden although it says that it is there, its edges without the shadow, ...
 SMALLEST, AN_ICON = 10, 60  # pixels of a menu, and of a window that you can work in
 CLOSE, RESTORE = 0x10, 9
 IN_FRONT = 0.8  # seconds that a window may need to come to the front
@@ -154,6 +159,7 @@ class Window:
     box: tuple  # as you see it, in pixels of the screen
     on_top: bool = False  # above all others, also when you work in another one
     aside: bool = False  # a tool, a list or a drawing, and nothing you work in
+    away: bool = False  # on another desktop, or an app of the Store that sleeps
 
 
 # windows
@@ -189,6 +195,23 @@ def _asked(window, what, answer):
     return answer if dwmapi.DwmGetWindowAttribute(window, what, byref(answer), size) == 0 else None
 
 
+def all_screens():
+    """The box around all your screens. The second one may be on the left, and then it begins below zero."""
+    return tuple(user32.GetSystemMetrics(what) for what in (76, 77, 78, 79))
+
+
+def free_screen():
+    """(left, top, right, bottom) of your main screen, without the taskbar."""
+    box = w.RECT()
+    user32.SystemParametersInfoW(0x30, 0, byref(box), 0)
+    return box.left, box.top, box.right, box.bottom
+
+
+def round_corners(window, how):
+    """Windows 11 can do that. Windows 10 does not know the question."""
+    dwmapi.DwmSetWindowAttribute(window, CORNERS, byref(w.DWORD(how)), 4)
+
+
 def box_of(window):
     box = _asked(window, AS_SEEN, w.RECT())
     if box is None or box.right <= box.left:
@@ -197,23 +220,25 @@ def box_of(window):
     return box.left, box.top, box.right - box.left, box.bottom - box.top
 
 
-def _look(window):
+def _look(window, folded=False):
     """What Windows says about one window, or None when you cannot see it."""
-    if not user32.IsWindowVisible(window) or user32.IsIconic(window):
+    kind = kind_of(window)
+    if not user32.IsWindowVisible(window) or kind in UNSEEN:
         return None
-    kind, hidden = kind_of(window), _asked(window, CLOAKED, w.DWORD())
-    if kind in UNSEEN or hidden and hidden.value:
+    hidden = _asked(window, CLOAKED, w.DWORD())
+    away = bool(hidden and hidden.value)
+    if not folded and (user32.IsIconic(window) or away):
         return None
     box, style = box_of(window), user32.GetWindowLongW(window, -20)
-    if min(box[2:]) < SMALLEST:
+    if not folded and min(box[2:]) < SMALLEST:
         return None
-    return Window(
-        window, _filled_by(window, kind), kind, title_of(window), box, bool(style & ON_TOP), bool(style & ASIDE)
-    )
+    pid, on_top, aside = _filled_by(window, kind), bool(style & ON_TOP), bool(style & ASIDE)
+    return Window(window, pid, kind, title_of(window), box, on_top, aside, away)
 
 
-def windows():
-    """What is on the screen now, the top one first. The windows of Echodive are not in it."""
+def windows(folded=False):
+    """What is on the screen now, the top one first. The windows of Echodive are not in it. `folded`: also those that
+    are only in the taskbar."""
     found, here = [], user32.GetForegroundWindow()
 
     @ENUM
@@ -224,7 +249,7 @@ def windows():
     user32.EnumWindows(one, 0)
     if here and here not in found:  # the Start menu and the search are not in that list
         found.insert(0, here)
-    return [seen for window in found if (seen := _look(window)) and seen.pid != os.getpid()]
+    return [seen for window in found if (seen := _look(window, folded)) and seen.pid != os.getpid()]
 
 
 def front():
