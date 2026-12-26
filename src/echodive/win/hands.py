@@ -323,7 +323,7 @@ class WinHands:
             self._write(screen, el, new)
         elif there:
             self.press(screen, "delete")
-        self.marked, self.clicked = False, None
+        self.marked, self.clicked = False, el.ref  # the cursor stands there because of us: what comes next goes behind
 
     def _go_in(self, screen, el):
         """Put the cursor in a field. True when it was there already."""

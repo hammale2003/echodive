@@ -1,0 +1,549 @@
+"""The parts for Windows, tried on any computer. The windows in here say what real ones said of themselves, on Windows
+Server 2025 and on Windows 11."""
+
+import importlib
+
+import pytest
+
+from echodive import system
+from echodive.brains import command
+from echodive.config import _default, defaults
+from echodive.core import gate
+from echodive.core.language import Move, shortcut
+from echodive.core.question import Question
+from echodive.core.screen import Element, Screen
+from echodive.win import api, apps, hands, keys, sonar, uia
+
+
+@pytest.fixture(autouse=True)
+def on_a_pc(monkeypatch):
+    monkeypatch.setattr(system, "HERE", system.WINDOWS)
+    monkeypatch.setattr(keys, "_here", dict)
+
+
+def n(kind, name="", box=(0, 0, 0, 0), *inside, can="", **more):
+    """One thing of a window. `can`: what it can do, as Windows says it."""
+    return uia.Node(kind, name, box, can=frozenset(can.split()), inside=list(inside), **more)
+
+
+def seen(*roots, app="Notepad", bounds=(130, 130, 768, 519), browser=False, **around):
+    screen = Screen(app, 7, "", bounds=bounds, browser=browser)
+    sonar.fill(screen, [(root, sonar.Around(bounds, **around)) for root in roots])
+    return screen
+
+
+def lines(screen):
+    return [f"{e.role} {e.label}" for e in screen.elements]
+
+
+def the(screen, label, role=None):
+    return next(e for e in screen.elements if e.label == label and role in (None, e.role))
+
+
+TITLE_BAR = [
+    n("Button", "Minimize", (751, 131, 47, 30), id="Minimize-Restore", can="Invoke"),
+    n("Button", "Maximize", (798, 131, 46, 30), id="Maximize-Restore", can="Invoke"),
+    n("Button", "Close", (844, 131, 47, 30), id="Close", can="Invoke"),
+]
+NOTEPAD = [
+    n("Document", "Text Editor", (138, 181, 752, 437),
+      n("ScrollBar", "Vertical", (873, 181, 17, 420), n("Button", "Line up", (873, 181, 17, 17), can="Invoke")),
+      toolkit="Win32", value="Dear Sam\r\nsee you", fixed=False, focused=True, can="Value Text Scroll"),
+    n("StatusBar", "Status Bar", (138, 618, 752, 23), n("Text", "  Ln 1, Col 1", (462, 620, 138, 21))),
+    n("TitleBar", "", (154, 133, 736, 28),
+      n("MenuBar", "System", (138, 138, 22, 22), n("MenuItem", "System", (138, 138, 22, 22), can="ExpandCollapse"),
+        id="SystemMenuBar"), *TITLE_BAR),
+    n("MenuBar", "Application", (138, 161, 752, 19),
+      n("MenuItem", "File", (138, 161, 32, 19), letter="Alt+f", opened=uia.FOLDED, can="Invoke ExpandCollapse")),
+]  # fmt: skip
+
+
+# reading a window
+@pytest.mark.parametrize("name", "api app apps bar check computer eyes hands keys sonar uia".split())
+def test_every_part_can_be_read_on_every_computer(name):
+    if name in ("app", "bar"):
+        pytest.importorskip("tkinter")
+    importlib.import_module(f"echodive.win.{name}")
+
+
+def test_notepad():
+    screen = seen(n("Window", "Untitled - Notepad", (130, 130, 768, 519), *NOTEPAD))
+    assert lines(screen) == [
+        "textarea Text Editor", "button minimize window", "button maximize window", "button close window", "menu File",
+    ]  # fmt: skip
+    text = the(screen, "Text Editor")
+    assert text.text == "Dear Sam\nsee you" and text.cursor
+    assert the(screen, "File").keys == "alt+f" and the(screen, "close window").keys == "alt+f4"
+    assert screen.texts == ["Ln 1, Col 1"]
+
+
+def test_an_open_menu_tells_its_shortcuts():
+    entry = {"can": "Invoke"}
+    menu = n("Menu", "File", (138, 180, 237, 200),
+             n("MenuItem", "Save", (141, 249, 231, 22), letter="s", keys="Ctrl+S", **entry),
+             n("MenuItem", "Exit", (141, 355, 231, 22), letter="x", **entry), toolkit="Win32")  # fmt: skip
+    screen = seen(menu, above=True)
+    assert [(e.role, e.label, e.keys) for e in screen.elements] == [
+        ("menuitem", "Save", "ctrl+s alt+s s"), ("menuitem", "Exit", "alt+x x"),
+    ]  # fmt: skip
+
+
+def test_a_shortcut_that_does_not_save_is_asked_about(diver):
+    asks = n("Window", "Notepad", (347, 260, 334, 134),
+             n("Button", "Save", (421, 359, 72, 23), id="CommandButton_6", letter="Alt+S", focused=True, can="Invoke"),
+             n("Button", "Don't Save", (499, 359, 92, 23), id="CommandButton_7", letter="Alt+n", can="Invoke"),
+             n("Button", "Cancel", (597, 359, 72, 23), id="CommandButton_2", can="Invoke"))  # fmt: skip
+    screen = seen(asks, dialog=True)
+    assert the(screen, "Don't Save").keys == "alt+n n" and the(screen, "Save").keys == "alt+s s enter space"
+    d = diver([])
+    for move in (Move("click", 2), Move("press", text="alt+n"), Move("press", text="n")):
+        assert d.verdict(move, screen)[0] == gate.ASK, move
+    assert d.verdict(Move("click", 3), screen)[0] == gate.OK
+
+
+def page(*things, toolkit="Chrome", **more):
+    return n("Document", "Shop", (22, 90, 980, 608), *things, toolkit=toolkit, value="https://shop.example/", **more)
+
+
+def test_a_page_in_edge():
+    web = {"toolkit": "Chrome"}
+    tab = n("TabItem", "Shop - Memory usage - 23.9 MB", (50, 10, 256, 41), can="SelectionItem", chosen=True, **web)
+    things = [
+        n("Text", "Name ", (30, 206, 43, 18), **web),
+        n("Edit", "Name", (72, 205, 178, 22), fixed=False, can="Value Text", **web),
+        n("Edit", "Find", (286, 205, 178, 22), aria="searchbox", fixed=False, can="Value Text", **web),
+        n("Edit", "Secret", (511, 205, 178, 22), secret=True, value="•••", fixed=False, can="Value Text", **web),
+        n("Edit", "Message", (752, 169, 169, 52), more="multiline=true", fixed=False, value="one", can="Value", **web),
+        n("Edit", "Fixed", (30, 262, 177, 22), value="nobody", fixed=True, can="Value Text", **web),
+        n("Group", "A row that you can press", (30, 283, 964, 19), can="Invoke", **web),
+        n("Slider", "Seek slider", (30, 369, 300, 13), value="0 minutes 42 seconds", at=42.0, high=634.0,
+          can="RangeValue Value", **web),
+        n("Button", "Below", (30, 900, 60, 20), can="Invoke", **web),
+    ]  # fmt: skip
+    screen = seen(
+        n("Pane", "", (0, 0, 1024, 720), tab, page(*things)),
+        app="Microsoft Edge",
+        bounds=(0, 0, 1024, 720),
+        browser=True,
+    )  # noqa: E501
+    assert screen.page == "https://shop.example/"
+    assert lines(screen) == [
+        "radio Shop", "textfield Name", "searchfield Find", "textfield Secret", "textarea Message",
+        "item A row that you can press", "slider Seek slider",
+    ]  # fmt: skip
+    assert the(screen, "Secret").secure and not the(screen, "Secret").text and "•" not in screen.render()
+    assert the(screen, "Seek slider").told == "0 minutes 42 seconds"
+    assert "nobody" in screen.texts and "Name" not in screen.texts
+
+
+def test_firefox_lets_you_press_the_words_beside_a_field_too():
+    web = {"toolkit": "Gecko"}
+    name = n("Edit", "Name", (54, 188, 170, 20), fixed=False, can="Value Text", **web)
+    box = n("CheckBox", "Remember me", (16, 358, 13, 13), can="Toggle", toggled=0, **web)
+    letter = n("Edit", "Body", (15, 272, 994, 38), n("Text", "Dear all", (17, 274, 52, 18), **web),
+               n("Text", "second line", (17, 292, 70, 18), **web), fixed=False, can="Value Text", **web)  # fmt: skip
+    things = [
+        n("Text", "Name", (8, 188, 216, 20), n("Text", "Name ", (8, 188, 40, 18), **web), name, can="Invoke", **web),
+        n("Text", "Remember me", (16, 358, 114, 18), box, can="Invoke", **web), letter,
+    ]  # fmt: skip
+    top = [n("Button", "", (x, 0, 46, 44), can="Invoke", **web) for x in (886, 932, 978)]
+    own = [n("Button", "Close", (1002, 0, 22, 22), id="Close", can="Invoke"),
+           n("Button", "Minimize", (958, 0, 22, 22), id="Minimize", can="Invoke")]  # fmt: skip
+    root = n("Window", "Shop", (0, 0, 1024, 720), *own, *top, page(*things, toolkit="Gecko"), toolkit="Gecko")
+    screen = seen(root, app="Firefox", bounds=(0, 0, 1024, 720), browser=True)
+    assert lines(screen) == [
+        "button close window", "button minimize window", "textarea Body", "textfield Name", "checkbox Remember me",
+    ]  # fmt: skip
+    assert [e.id for e in screen.elements] == [1, 2, 3, 4, 5]
+
+
+def explorer(*rows, address="Address Bar"):
+    files = {"toolkit": "DirectUI"}
+    arrow = n("Button", "Filter dropdown", (546, 206, 15, 25), can="Invoke", **files)
+    head = n("SplitButton", "Name", (290, 206, 272, 25), arrow, can="Invoke", **files)
+    return n("Window", "Things - File Explorer", (122, 70, 800, 600),
+             n("Edit", address, (240, 110, 400, 32), fixed=False, can="Value Text", toolkit="XAML"),
+             n("Edit", "Search Things", (680, 110, 200, 32), n("Text", "Search Things", (690, 118, 90, 16)),
+               fixed=False, can="Value Text", toolkit="XAML"),
+             n("List", "Items View", (290, 206, 624, 432), n("Header", "Header", (290, 206, 626, 25), head, **files),
+               *rows, can="Scroll", **files))  # fmt: skip
+
+
+def a_file(name, top, *more, **state):
+    files = {"toolkit": "DirectUI"}
+    return n("ListItem", name, (304, top, 598, 24),
+             n("Edit", "Name", (326, top, 236, 19), value=name, fixed=False, can="Value", **files),
+             n("Edit", "Type", (706, top, 120, 19), value="Text Document", can="Value", **files), *more,
+             can="Invoke SelectionItem Value", value=name, **state, **files)  # fmt: skip
+
+
+def risky(screen, app="File Explorer"):
+    lists = {e.home for e in screen.elements if e.role == "row"}
+    return [e.label for e in screen.elements if sonar._starts_programs(e, app, lists)]
+
+
+def test_the_files():
+    screen = seen(explorer(a_file("letter.txt", 237, chosen=True), a_file("list.txt", 265)), app="File Explorer")
+    assert lines(screen) == [
+        "textfield Address Bar", "textfield Search Things", "row letter.txt", "row list.txt", "button Name",
+    ]  # fmt: skip
+    assert the(screen, "letter.txt").value == "selected"
+    assert risky(screen) == ["Address Bar"]  # what you write there can start any program
+
+
+def test_a_new_name_for_a_file_starts_nothing():
+    field = n(
+        "Edit", "", (326, 237, 236, 19), value="letter", fixed=False, focused=True, can="Value Text", toolkit="Win32"
+    )
+    root = explorer(a_file("letter.txt", 237), a_file("list.txt", 265))
+    root.parts[2].parts.append(field)
+    screen = seen(root, app="File Explorer")
+    assert any(e.cursor for e in screen.elements) and risky(screen) == ["Address Bar"]
+
+
+def test_the_menu_of_a_right_click_is_drawn_twice():
+    def popup(moved):
+        names = ("Open", "Cut", "Delete")
+        entries = [
+            n("MenuItem", name, (500, 300 + 30 * k + moved, 200, 28), can="Invoke") for k, name in enumerate(names)
+        ]
+        return n("Pane", "", (490, 290 + moved, 220, 110), *entries, toolkit="XAML")
+
+    assert lines(seen(popup(0), popup(5), above=True)) == ["menuitem Open", "menuitem Cut", "menuitem Delete"]
+
+
+def test_two_buttons_with_the_same_name():
+    def part(name, top):
+        return n("Group", name, (375, top, 448, 50), n("Text", name, (433, top + 16, 152, 19)),
+                 n("Button", "Add device", (649, top + 9, 130, 32), can="Invoke"), toolkit="XAML")  # fmt: skip
+
+    window = n(
+        "Window", "Settings", (40, 32, 816, 641), part("Pair an output device", 271), part("Pair a microphone", 626)
+    )
+    screen = seen(window, app="Settings", bounds=(40, 32, 816, 641))
+    assert lines(screen) == ["button Add device, Pair an output device", "button Add device, Pair a microphone"]
+
+
+def test_the_window_that_starts_any_program():
+    field = n(
+        "Edit", "Öffnen:", (91, 581, 280, 22), id="1001", fixed=False, focused=True, can="Value Text", toolkit="Win32"
+    )
+    box = n("ComboBox", "Öffnen:", (88, 578, 300, 28), field, id=apps.STARTS_ANYTHING, can="ExpandCollapse Value")
+    window = api.Window(1, 7, sonar.DIALOG, "Ausführen", (15, 480, 413, 229))
+    assert sonar._is_run(window, n("Window", "Ausführen", (15, 480, 413, 229), box))
+    assert not sonar._is_run(window, n("Window", "Speichern unter", (15, 480, 413, 229), field))
+
+
+def test_the_start_menu_can_start_everything():
+    field = n("Edit", "Search box", (112, 60, 700, 40), fixed=False, can="Value Text", toolkit="XAML")
+    power = n("MenuItem", "Shut down", (700, 600, 100, 30), can="Invoke", toolkit="XAML")
+    screen = seen(n("Window", "Search", (112, 36, 800, 684), field, power), app=apps.START, bounds=(112, 36, 800, 684))
+    assert risky(screen, apps.START) == ["Search box", "Shut down"]
+
+
+def test_an_app_of_the_store_first_shows_only_its_name():
+    bar = n("Window", "Calculator", (640, 64, 188, 32), *TITLE_BAR, id="TitleBar")
+    root = n("Window", "Calculator", (87, 64, 320, 500), bar)
+    assert sonar._is_waking_up(root, frame=True)
+    root.parts.append(n("Window", "Calculator", (87, 64, 320, 500), n("Button", "Seven", (100, 400, 60, 50))))
+    assert not sonar._is_waking_up(root, frame=True)
+
+
+def test_what_an_empty_place_to_write_is_called_is_no_text(monkeypatch):
+    said = {}
+    monkeypatch.setattr(uia, "_document", lambda node: node.name)
+    monkeypatch.setattr(uia, "_said", lambda whole, most: said[whole])
+    chat = n("Edit", "Chat", can="Value Text", toolkit="Chrome", live=object())
+    said["Chat"] = "Chat"
+    assert uia.text(chat) == ""
+    said["Chat"] = "Chat with Ann"
+    assert uia.text(chat) == "Chat with Ann"
+
+
+def test_a_browser_that_says_nothing_yet():
+    empty = n("Window", "Shop", (0, 0, 9, 9), page())
+    assert sonar._is_waking_up(empty) and not sonar._is_waking_up(
+        n("Window", "Shop", (0, 0, 9, 9), page(n("Text", "Hi")))
+    )
+    assert not sonar._is_waking_up(n("Window", "Untitled - Notepad", (130, 130, 768, 519), *NOTEPAD))
+
+
+# the hands
+def element(role, *can, toolkit="", **more):
+    return Element(1, role, "x", ref=n("Button", "x", (0, 0, 9, 9), can=" ".join(can), toolkit=toolkit, **more))
+
+
+@pytest.mark.parametrize("el, how, way", [
+    (element("button", "Invoke"), "click", "Invoke"),
+    (element("button", "Invoke"), "right", ""),  # only a real mouse can do that
+    (element("checkbox", "Toggle"), "click", "Toggle"),
+    (element("radio", "SelectionItem", "Invoke"), "click", "Select"),
+    (element("popup", "ExpandCollapse", opened=uia.FOLDED), "click", "Expand"),
+    (element("popup", "ExpandCollapse", opened=uia.UNFOLDED), "click", "Collapse"),
+    (element("row", "SelectionItem", "Invoke", toolkit="DirectUI"), "click", "Select"),  # a file: this opens nothing
+    (element("row", "SelectionItem", "Invoke", toolkit="DirectUI"), "double", "Invoke"),
+    (element("textfield", "Invoke"), "click", ""),
+    (element("button", "Invoke"), "double", ""),
+])  # fmt: skip
+def test_the_way_in_which_an_app_presses_it(el, how, way):
+    assert hands._by_itself(el, how) == way
+
+
+def test_where_a_value_is_on_a_slider():
+    el = Element(1, "slider", "Volume", limits=(0, 100))
+    assert hands._spot_of(el, (100, 50, 200, 10), 50)[:2] == (199, 54)
+    assert hands._spot_of(el, (100, 50, 10, 200), 25)[:2] == (104, 199)  # high ones begin at the bottom
+
+
+@pytest.mark.parametrize("app, toolkit, kind, wants", [
+    ("Microsoft Edge", "Chrome", "Chrome_WidgetWin_1", "shift+enter"),
+    ("WhatsApp", "XAML", "WinUIDesktopWin32WindowClass", "shift+enter"),
+    ("Notepad", "Win32", "Notepad", "enter"),
+    ("Notepad", "Win32", sonar.DIALOG, "ctrl+enter"),  # Enter alone presses its button
+])  # fmt: skip
+def test_a_new_line_sends_nothing(app, toolkit, kind, wants):
+    screen = Screen(app, window=api.Window(1, 7, kind, "", (0, 0, 9, 9)))
+    el = Element(1, "textarea", "Body", ref=n("Edit", "Body", toolkit=toolkit))
+    assert hands._new_line(screen, el) == wants
+
+
+class Pad:
+    """A window with one place to write, which does what a real one does with the keys that reach it."""
+
+    def __init__(self, monkeypatch, text, toolkit="Win32", role="textarea", app="Notepad"):
+        self.text, self.start, self.end, self.focused, self.pressed = text, len(text), len(text), False, []
+        self.node = n("Document", "Body", (0, 0, 400, 300), toolkit=toolkit, fixed=False, can="Value Text", live=self)
+        window = api.Window(1, 7, "Pad", app, (0, 0, 400, 300))
+        self.screen = Screen(app, 7, app, [Element(1, role, "Body", rect=self.node.box, ref=self.node)], window=window)
+        self.at = self.screen.elements[0]
+        for part, does in {
+            (uia, "again"): self.now, (uia, "focused"): self.now, (uia, "focus"): self.take,
+            (uia, "text"): lambda node: self.text, (uia, "mark"): self.mark, (uia, "mark_between"): lambda *a: None,
+            (uia, "same"): lambda a, b: a is b, (api, "write"): self.write, (api, "press"): self.press,
+            (api, "front"): lambda: window, (api, "is_on_top"): lambda id: True, (api, "to_front"): lambda id: True,
+            (api, "owner_of"): lambda id: 7, (api, "may_touch"): lambda pid: True, (uia, "press"): self.take,
+            (hands, "_by_itself"): lambda *a: "Invoke", (hands.WinHands, "signs"): lambda self: None,
+        }.items():  # fmt: skip
+            monkeypatch.setattr(*part, does)
+        monkeypatch.setattr(hands.time, "sleep", lambda s: None)
+        self.hands = hands.WinHands({})
+
+    def now(self, node=None):
+        self.node.focused = self.focused
+        return self.node
+
+    def take(self, *_):
+        self.focused = True
+        return True
+
+    def mark(self, node, words=None, before=""):
+        self.start = 0 if words is None else self.text.find(words, len(before))
+        self.end = len(self.text) if words is None else self.start + len(words)
+        return self.text[self.start : self.end]
+
+    def write(self, words):
+        self.text = self.text[: self.start] + words + self.text[self.end :]
+        self.start = self.end = self.start + len(words)
+
+    def press(self, codes):
+        key = next(
+            name
+            for name in ("ctrl+a ctrl+end end ctrl+home delete enter shift+enter".split())
+            if keys.find(name) == codes
+        )
+        self.pressed.append(key)
+        if key == "ctrl+a":
+            self.start, self.end = 0, len(self.text)
+        elif key in ("end", "ctrl+end", "ctrl+home"):
+            self.start = self.end = 0 if key == "ctrl+home" else len(self.text)
+        else:
+            self.write("" if key == "delete" else "\n")
+
+
+def test_what_is_typed_goes_behind_what_is_there(monkeypatch):
+    pad = Pad(monkeypatch, "Dear Sam")
+    pad.start = pad.end = 0
+    pad.hands.type(pad.screen, pad.at, "\nsee you\nAnn")
+    assert pad.text == "Dear Sam\nsee you\nAnn" and "shift+enter" not in pad.pressed
+    pad.hands.type(pad.screen, pad.at, "Hello\n", top=True)
+    assert pad.text == "Hello\nDear Sam\nsee you\nAnn"
+
+
+def test_after_a_correction_the_next_words_go_to_the_end(monkeypatch):
+    pad = Pad(monkeypatch, "see you at 8 in Rome")
+    pad.hands.replace(pad.screen, pad.at, "at 8", "at 9")
+    assert pad.text == "see you at 9 in Rome"
+    pad.hands.type(pad.screen, pad.at, ", Ann")
+    assert pad.text == "see you at 9 in Rome, Ann"
+    pad.hands.replace(pad.screen, pad.at, " in Rome", "")
+    pad.hands.replace(pad.screen, pad.at, "", "all new")
+    assert pad.text == "all new"
+
+
+def test_where_you_put_the_cursor_yourself_it_stays(monkeypatch):
+    pad = Pad(monkeypatch, "one  three")
+    pad.focused, pad.start, pad.end = True, 4, 4
+    pad.hands.type(pad.screen, pad.at, "two")
+    assert pad.text == "one two three"
+
+
+def test_a_field_of_one_line_holds_one_thing(monkeypatch):
+    pad = Pad(monkeypatch, "50", role="textfield")
+    pad.hands.type(pad.screen, pad.at, "70\n")
+    assert pad.text == "70" and "enter" not in pad.pressed
+
+
+def test_a_new_line_in_a_chat_does_not_send_it(monkeypatch):
+    pad = Pad(monkeypatch, "", toolkit="Chrome", app="WhatsApp")
+    pad.hands.type(pad.screen, pad.at, "one\ntwo")
+    assert pad.text == "one\ntwo" and pad.pressed == ["shift+enter"]
+
+
+def test_nothing_is_written_into_a_password(monkeypatch):
+    pad = Pad(monkeypatch, "")
+    pad.node.secret = True
+    with pytest.raises(RuntimeError, match="password"):
+        pad.hands.type(pad.screen, pad.at, "hello")
+    assert pad.text == ""
+
+
+# the keys
+@pytest.mark.parametrize("says, is_", [("Ctrl+S", "ctrl+s"), ("Ctrl+Shift+N", "ctrl+shift+n"), ("F5", "f5"),
+                                       ("", ""), ("Double-click", "")])  # fmt: skip
+def test_a_shortcut_as_a_button_says_it(says, is_):
+    assert keys.told(says) == is_
+
+
+def test_a_german_keyboard():
+    names = {"strg": "ctrl", "umschalt": "shift", "entf": "delete"}
+    assert keys.told("Strg+Umschalt+N", names) == "ctrl+shift+n" and keys.told("Entf", names) == "delete"
+
+
+def test_the_codes_of_a_shortcut():
+    assert keys.find("ctrl+shift+t") == [(0x11, False), (0x10, False), (0x54, False)]
+    assert keys.find("cmd+a") == keys.find("ctrl+a")  # as a model may write it that knows the Mac
+    assert keys.find("delete") == [(0x2E, True)]
+
+
+# what is asked about
+@pytest.mark.parametrize("combo, verdict", [
+    ("ctrl+a", gate.OK), ("ctrl+shift+t", gate.OK), ("win+e", gate.OK),
+    ("alt+f4", gate.ASK), ("win+r", gate.ASK), ("ctrl+shift+delete", gate.ASK), ("ctrl+d", gate.ASK),
+])  # fmt: skip
+def test_shortcuts(combo, verdict):
+    screen = seen(n("Window", "Untitled - Notepad", (130, 130, 768, 519), *NOTEPAD))
+    assert gate.check(Move("press", text=shortcut(combo)), screen)[0] == verdict
+
+
+def test_a_field_that_starts_programs():
+    screen = seen(explorer(a_file("a.txt", 237)), app="File Explorer")
+    screen.elements[0].risky = True
+    verdict, why = gate.check(Move("type", 1, "cmd /c del *"), screen)
+    assert verdict == gate.ASK and "start a program" in why
+
+
+@pytest.mark.parametrize("app", ["Terminal", "Windows PowerShell", "Command Prompt", "Run"])
+def test_enter_in_a_terminal(app):
+    assert gate.check(Move("press", text="enter"), Screen(app))[0] == gate.ASK
+
+
+def test_a_terminal_ends_what_runs_in_it():
+    assert gate.check(Move("quit", text="Command Prompt"), Screen("Notepad"))[0] == gate.ASK
+    assert gate.check(Move("quit", text="Notepad"), Screen("Notepad"))[0] == gate.OK
+
+
+# the apps
+START_MENU = [
+    ("Bloc-notes", r"{1AC14E77}\notepad.exe", r"C:\Windows\system32\notepad.exe"),
+    ("Explorateur de fichiers", "Microsoft.Windows.Explorer", "::{52205FD8-5DFB-447D-801A-D0B52F2E83E1}"),
+    ("Paramètres", "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel", ""),
+    ("Calculatrice", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", ""),
+    ("Kit", "Kits.Link", r"C:\Windows\explorer.exe"),
+    ("Uninstall Git", "Git.Uninstall", r"C:\Program Files\Git\unins000.exe"),
+    ("Git Release Notes", "Git.Notes", r"C:\Program Files\Git\ReleaseNotes.html"),
+    ("Microsoft Edge", "MSEdge", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+]
+CALLED = {"notepad.exe": "Notepad", "explorer.exe": "Windows Explorer", "msedge.exe": "Microsoft Edge"}
+
+
+@pytest.fixture
+def start_menu(monkeypatch):
+    names = apps.named_in_all_ways(START_MENU, called=lambda exe: CALLED.get(exe.rpartition("\\")[2], ""))
+    monkeypatch.setattr(apps, "installed", lambda: names)
+    return names
+
+
+@pytest.mark.parametrize("said, name", [
+    ("Notepad", "Bloc-notes"), ("bloc notes", "Bloc-notes"), ("the notepad", "Bloc-notes"),
+    ("the settings", "Paramètres"), ("calculator", "Calculatrice"), ("edge", "Microsoft Edge"), ("photoshop", None),
+    ("file explorer", "Explorateur de fichiers"), ("explorer", "Explorateur de fichiers"),
+])  # fmt: skip
+def test_an_app_has_its_english_name_too(start_menu, said, name):
+    assert apps.named(said) == name
+
+
+def test_what_is_no_app(start_menu):
+    assert not {"Uninstall Git", "Git Release Notes", "Windows Explorer"} & set(start_menu)
+
+
+# the models
+MADE_BY_NPM = """@ECHO off
+GOTO start
+:find_dp0
+SET dp0=%~dp0
+EXIT /b
+:start
+SETLOCAL
+CALL :find_dp0
+endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\tool\\{script}" %*
+"""
+
+
+@pytest.mark.parametrize("script", ["cli.js", "claude.exe"])
+def test_a_tool_of_npm_gets_every_line_of_the_rules(tmp_path, monkeypatch, script):
+    """Its .cmd file would cut them at the first new line."""
+    inner = tmp_path / "node_modules" / "tool" / script
+    text = MADE_BY_NPM.replace("{script}", script).replace("\\", "/")
+    inner.parent.mkdir(parents=True)
+    inner.write_text("")
+    (tmp_path / "claude.cmd").write_text(text)
+    monkeypatch.setattr(
+        command, "find", lambda tool: {"claude": str(tmp_path / "claude.cmd"), "node": "/node"}.get(tool)
+    )
+    monkeypatch.setattr(command, "STARTS", command.re.compile(command.STARTS.pattern.replace(r"\\?", "/?")))
+    runs = ["/node"] if script == "cli.js" else []
+    got = command.full(["claude", "-p", "one\ntwo"])
+    assert [part.replace("\\", "/") for part in got] == [*runs, str(inner).replace("\\", "/"), "-p", "one\ntwo"]
+
+
+def test_the_rules_speak_of_a_pc():
+    from echodive.core import choose, meaning, prompts
+
+    text = system.worded(_default())
+    assert "These do nothing on Windows yet" in text and "Screen Recording" not in text
+    for part in (prompts, choose, meaning):
+        for name, value in vars(part).items():
+            if name.strip("_").isupper() and isinstance(value, str):
+                said = system.worded(value)
+                for word in ("macOS", "Finder", "Safari", "TextEdit", "cmd+", "System Settings"):
+                    assert word not in said, (part.__name__, name, word)
+
+
+def test_who_has_no_model_is_told_what_else_there_is(monkeypatch):
+    pytest.importorskip("tkinter")
+    from echodive.win import app
+
+    cfg = defaults()
+    monkeypatch.setattr(app.brains, "key_for", lambda name, brain: "")
+    monkeypatch.setattr(app.brains, "find", lambda tool: "C:/claude.exe" if tool == "claude" else None)
+    assert app._others(cfg).endswith("echodive use claude")
+    monkeypatch.setattr(app.brains, "find", lambda tool: None)
+    assert app._others(cfg) == ""
+
+
+def test_a_question_in_words():
+    yes_or_no = Question(
+        "confirm", "", {"what": "Click “Send”", "app": "Mail", "why": "it sends", "written": ["Hi Sam"]}
+    )
+    title, why, written = yes_or_no.parts
+    assert "Send" in title and "sends" in why and "Hi Sam" in written

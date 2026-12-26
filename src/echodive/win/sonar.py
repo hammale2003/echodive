@@ -59,6 +59,7 @@ class Around:
     dialog: bool = False
     above: bool = False  # in a menu or a list that hangs above the window
     called: str = ""  # how the box is called that a field is a part of
+    part: str = ""  # the part of the window that it is in, when that one has a name
 
 
 class Sonar:
@@ -78,7 +79,7 @@ class Sonar:
         root = self._read(window)
         roots.append((root, Around(window.box, dialog=window.kind == DIALOG)))
         fill(screen, [(root, around) for root, around in roots if root], api.is_large(window.id), api.scale(window.id))
-        if window.kind == DIALOG and any(e.ref.id == apps.STARTS_ANYTHING for e in screen.elements):
+        if _is_run(window, root):
             screen.app = apps.RUN
         elif name == apps.START or apps.is_of_windows(window):
             lists = {e.home for e in screen.elements if e.role == "row"}
@@ -116,6 +117,11 @@ class Sonar:
             if not (whole and text.strip()):
                 ahead.extend(reversed(node.parts))
         return re.sub(r"[ \t]*\n\s*\n\s*", "\n\n", "\n".join(parts))[:MOST_READ]
+
+
+def _is_run(window, root):
+    """The small window that starts any program is called "Run", or "Ausführen". Its field has the same number."""
+    return window.kind == DIALOG and bool(root) and any(part.id == apps.STARTS_ANYTHING for part in root.parts)
 
 
 def _starts_programs(el, app, lists):
@@ -161,6 +167,7 @@ class _Walk:
         self.screen, self.large, self.scale = screen, large, scale
         self.homes, self.known, self.rows = 0, set(), {}  # {a text: the name of the line that it is in}
         self.at_the_top = []  # buttons at the upper edge of the window, which are on no page
+        self.parts = {}  # {the number of an element: the part of the window that it is in}
 
     def through(self, root, around):
         queue, seen, end = [(root, around)], 0, time.monotonic() + MAX_SECONDS
@@ -198,6 +205,8 @@ class _Walk:
             inner.web, inner.in_item = True, False
         if node.kind in ROWS:
             inner.row = name
+        if node.kind == "Group" and node.name and not inner.web:
+            inner.part = clean(node.name, 60)
         if node.kind in HOLDERS:
             self.homes += 1
             inner.group, inner.home = clean(node.name, 40), self.homes
@@ -236,6 +245,7 @@ class _Walk:
             el.limits = (node.low, node.high) if node.low < node.high else None
             el.told = clean(node.value, 60) if not re.fullmatch(r"[\d.,\s]*", node.value) else ""
         screen.elements.append(el)
+        self.parts[id(el)] = around.part
         high = screen.bounds and box[1] - screen.bounds[1] <= NEAR * self.scale
         if role == "button" and high and not around.web and not around.above:
             self.at_the_top.append(el)
@@ -321,9 +331,21 @@ class _Walk:
             keys.append("alt+f4")
         return " ".join(dict.fromkeys(key for key in keys if key))
 
+    def _tell_apart(self):
+        """In the settings there is an "Add device" for what you hear and another one for the microphone."""
+        same = {}
+        for e in self.screen.elements:
+            same.setdefault((e.role, e.label), []).append(e)
+        for alike in same.values():
+            parts = [self.parts.get(id(e), "") for e in alike]
+            if len(alike) > 1 and len(set(parts)) == len(parts):
+                for e, part in zip(alike, parts, strict=True):
+                    e.label = f"{e.label}, {part}" if part and part != e.label else e.label
+
     def tidy(self):
         """What can only be known at the end. Many texts say again what a field or a line of a list is called."""
         self._name_the_corner()
+        self._tell_apart()
         screen = self.screen
         for number_, e in enumerate(screen.elements, 1):
             e.id = number_

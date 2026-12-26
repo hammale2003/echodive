@@ -210,7 +210,7 @@ def test_a_model_starts_by_itself_and_stops(mac):
     brain = openai.OpenAIBrain("local", {})
     brain.resolve()
     assert brain.model == "Qwen-small" and brain.grammar and mac.running()
-    assert oct(mac.note.stat().st_mode)[-3:] == "600"
+    assert sys.platform == "win32" or oct(mac.note.stat().st_mode)[-3:] == "600"  # there, your folder is yours alone
     process = mac.process
     again = openai.OpenAIBrain("local", {})
     again.resolve()

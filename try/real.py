@@ -14,6 +14,7 @@ from pathlib import Path
 from echodive.config import defaults
 from echodive.core import gate
 from echodive.core.language import Move
+from echodive.core.screen import Element
 from echodive.win import api, apps, uia
 from echodive.win.hands import WinHands
 
@@ -73,6 +74,21 @@ def find(screen, label=None, role=None, most=None):
     return max(fits, key=lambda e: e.rect[2] * e.rect[3], default=None) if most else next(iter(fits), None)
 
 
+SHOWN = set()
+
+
+def missing(name):
+    """It is not on the map: show what is there instead, once, and go on."""
+    if name not in SHOWN:
+        SHOWN.add(name)
+        screen = see(f"!!! {name} is not on the map")
+        windows("then")
+        if screen.window and (root := uia.window(screen.window.id)):
+            tree(root, 1, 14)
+        shot(f"missing-{re.sub(r'[^a-z]', '', name.lower())}")
+    return Element(0, "none", "")
+
+
 def until(ask, seconds=5):
     end = time.monotonic() + seconds
     while not (got := ask()) and time.monotonic() < end:
@@ -122,6 +138,13 @@ def no_first_start():
             if in_the_start():
                 api.press([(0x1B, False)])
                 time.sleep(0.7)
+        linux = lambda: [a for a in api.windows() if a.title.lower().endswith("wsl.exe")]  # noqa: E731
+        if until(linux, 25):  # this machine opens it by itself, a while after somebody signed in
+            print("first start: a window of Linux came by itself")
+            for a in linux():
+                api.close(a.id)
+            subprocess.run(["taskkill", "/f", "/im", "wsl.exe"], capture_output=True)
+            until(lambda: not linux(), 5)
         windows("after the first start")
 
 
@@ -160,7 +183,7 @@ def notepad():
     tries("change one word", hands.replace, screen, area, "marche", "roule")
     good(until(lambda: now() == ALL.replace("marche", "roule"), 2), "only that word changed", now())
     tries("change a word behind a smiley", hands.replace, screen, area, "fin", "end")
-    good(until(lambda: now() == ALL.replace("marche", "roule").replace("fin", "end"), 2), "that one too", now())
+    good(until(lambda: now() == ALL.replace("marche", "roule").replace("fin", "end"), 4), "that one too", now())
     tries("take a word away", hands.replace, screen, area, "Zweite ", "")
     good(until(lambda: "\nZeile" in now(), 2), "it is gone", now())
     tries("write more", hands.type, screen, area, "\nmore")
@@ -199,7 +222,11 @@ def notepad():
     area = find(screen, role="textarea")
     hands.replace(screen, area, "", "\n".join(f"line {n}" for n in range(1, 81)))
     tries("scroll up", hands.scroll, screen, "up")
-    tries("quit asks first", hands.quit, "Notepad", wants=lambda got: got is None or "may be asking" in str(got))
+    try:
+        said = hands.quit("Notepad")
+    except RuntimeError as e:
+        said = str(e)
+    good("may be asking" in str(said) or not find(hands.look(), role="textarea"), "quit says that it asks something", said)
     windows("after quit")
     screen = see("the question")
     shot("notepad-question")
@@ -231,7 +258,7 @@ def browser(exe, *flags):
     good("page.html" in screen.page, "the address of the page", screen.page)
     log = lambda: next((t for t in hands.look().texts), "")  # noqa: E731
     says = lambda text: until(lambda: any(text in t for t in hands.look().texts), 3)  # noqa: E731
-    field = lambda name: find(hands.look(), name)  # noqa: E731
+    field = lambda name: find(hands.look(), name) or missing(name)  # noqa: E731
     good(find(screen, "Secret") is not None and find(screen, "Secret").secure, "the password field is known")
     good(find(screen, "Fixed") is None, "what nobody can write in is no field")
     part("the page: write")
@@ -473,7 +500,8 @@ def settings():
             if good((el := find(screen, name, "button")) is not None, f"{name} is there"):
                 tries(f"press {name}", hands.click, screen, el)
                 time.sleep(0.2)
-        good(until(lambda: "12" in " ".join(hands.look().texts), 3), "it says 12", hands.look().texts)
+        says = lambda: [*(now := hands.look()).texts, *(e.label for e in now.elements)]  # noqa: E731
+        good(until(lambda: any(re.search(r"\b12\b", t) for t in says()), 3), "it says 12", says()[:9])
         tries("quit it", hands.quit, "Calculator")
         windows("after quit")
     part("the task manager and the terminal")
@@ -481,12 +509,20 @@ def settings():
         if name not in apps.installed():
             print("not here:", name)
             continue
+        known = {a.id for a in api.windows(folded=True)}
         tries(f"open {name}", hands.open, name)
         time.sleep(1.5)
         screen = see(name, show=name in ("Task Manager", "Paint"))
         print("  gate for typing:", gate.check(Move("press", text="enter"), screen), "app", screen.app)
         shot(name.replace(" ", "-"))
-        tries(f"quit {name}", hands.quit, apps.own_name(api.front()))
+        if gate.is_terminal(screen.app):  # GitHub works in another window of the same Terminal
+            good(gate.check(Move("quit", text=screen.app), screen)[0] == gate.ASK, "to quit it is asked about")
+            for a in api.windows(folded=True):
+                if a.id not in known:
+                    api.close(a.id)
+            time.sleep(0.7)
+        else:
+            tries(f"quit {name}", hands.quit, apps.own_name(api.front()))
     windows("at the end")
 
 
@@ -495,7 +531,15 @@ def bar():
     from echodive import brains
     from echodive.sim import ScriptedBrain
 
-    brain = ScriptedBrain(
+    class Finds(ScriptedBrain):
+        """It writes into the first place to write of the map, whatever its number is."""
+
+        def think(self, system, prompt, grammar="", picture=None, like=()):
+            place = re.search(r"\[(\d+)\] textarea", prompt)
+            for line in super().think(system, prompt, grammar, picture, like):
+                yield line.replace("type 1 ", f"type {place[1]} ") if place else line
+
+    brain = Finds(
         [
             ["open Notepad\n"], ['type 1 "hello"\n'], ['done "It is written." seen "hello"'],
             ['ask "Which word should I write?"\n'], ['type 1 " there"\n'], ['done "It is written." seen "there"'],

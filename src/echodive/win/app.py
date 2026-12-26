@@ -19,6 +19,12 @@ PRACTICE = "Practice: Echodive only says what it would do. Click the blue button
 FOR_REAL = "For real: Echodive works in your apps now. Esc Esc stops it."
 
 
+def _others(cfg):
+    """What else on this PC can think, for who has no model file."""
+    there = [name for name in cfg["brains"] if not brains.on_this_mac(cfg, name) and not brains.missing(cfg, name)]
+    return f" Or use what you have already: .venv\\Scripts\\echodive use {there[0]}" if there else ""
+
+
 class App:
     def __init__(self):
         self.cfg = load()
@@ -45,7 +51,7 @@ class App:
             if hasattr(brain, "get_ready"):
                 brain.get_ready(prompts.HANDS)
         except (brains.BrainError, OSError, RuntimeError) as e:
-            self.tell(str(e))
+            self.tell(str(e) + _others(self.cfg))
             return
         try:
             self.diver.wake_model()

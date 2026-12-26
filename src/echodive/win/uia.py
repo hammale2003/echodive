@@ -332,6 +332,8 @@ def text(node, most=LONGEST):
         return ""
     whole = _document(node) if "Text" in node.can and node.live is not None else None
     said = _said(whole, most) if whole else None
+    if said and not node.value and said.strip() == node.name.strip() and node.kind == "Edit":
+        return ""  # Chrome reads out what an empty place to write is called
     return (flat(node.value) if said is None else said)[:most]
 
 

@@ -14,7 +14,7 @@ from . import api
 WIDE, EDGE, ABOVE = 600, 12, 14  # how wide it is, the space inside, and between it and the taskbar
 BACK, FIELD, WHITE, GREY, BLUE = "#17181d", "#24262d", "#ffffff", "#a5a9b5", "#1f8fff"
 LETTERS = "Segoe UI"
-WRITE = "Write what I should do, for example: open Notepad and write hello"
+WRITE = "For example: open Notepad and write hello"
 ANSWER = "Write your answer"
 TICK = 25  # milliseconds between two looks at what is new, and at the Escape key
 TWICE = 0.6  # seconds between the two Escapes that stop everything
@@ -31,7 +31,7 @@ class Bar:
     def __init__(self, app, practice=True):
         api.in_pixels()
         self.app, self.todo, self.question, self.since = app, queue.SimpleQueue(), None, 0.0
-        self.works, self.note, self.practice = True, "", practice
+        self.works, self.note, self.practice = True, "", practice  # `works`: it is there, so you can answer
         self.lock, self.passes = threading.Lock(), 0
         self.down, self.escaped = False, -9.0
         self.root = tk.Tk()
@@ -169,8 +169,10 @@ class Bar:
     # what others show
     def _tick(self):
         with contextlib.suppress(queue.Empty):
-            while True:
+            while self.works:
                 self.todo.get_nowait()()
+        if not self.works:
+            return
         self._look_for_escape()
         text = self.note or self.app.status()
         if self.now["text"] != text:
@@ -251,4 +253,8 @@ class Bar:
         self.root.mainloop()
 
     def end(self):
-        self.todo.put(self.root.destroy)
+        self.todo.put(self._end)
+
+    def _end(self):
+        self.works = False
+        self.root.destroy()

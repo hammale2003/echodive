@@ -30,6 +30,7 @@ class System:
     quits: str = ""  # the shortcut that quits an app, when there is one that does nothing else
     always_open: str = ""  # the app that starts again when it is quit, and without it the desktop is empty
     menus_tell: bool = True  # do the menus know every shortcut? Then one that is in no menu does nothing
+    terminals_ask: bool = True  # does a terminal ask you before it ends what still runs in it?
     private: tuple = ()  # more names of apps that keep passwords
     chats: tuple = ()  # and of apps where you write to people
     mails: tuple = ()  # of these, the ones where a new line sends nothing
@@ -94,6 +95,7 @@ WINDOWS = System(
         "tabby", "alacritty", "wezterm", "warp", "run",
     ),
     menus_tell=False,
+    terminals_ask=False,
     private=("credential", "keeper", "roboform", "sticky password"),
     chats=(
         "telegram desktop", "whatsapp desktop", "whatsapp beta", "skype", "phone link", "thunderbird",

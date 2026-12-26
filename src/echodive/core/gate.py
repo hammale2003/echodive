@@ -126,6 +126,8 @@ def _quit(app):
     """An app asks by itself about what is not saved, and it can be opened again: nothing is lost."""
     if private(app):
         return NO, "password apps are off limits"
+    if is_terminal(app) and not system.HERE.terminals_ask:
+        return ASK, "what still runs in it ends with it"
     always = app and app == system.HERE.always_open
     return (NO, f"the {app} is always open. Close its window") if always else (OK, "")
 
