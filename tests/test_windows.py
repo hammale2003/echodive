@@ -520,22 +520,29 @@ def test_a_window_that_comes_while_it_writes_may_have_got_the_last_letters(monke
     assert pad.text == "hello Sam"
 
 
+CHROME = api.Window(1, 7, "Google Chrome", "News", (0, 0, 800, 600))
+TERMINAL = api.Window(3, 9, "Terminal", "Windows PowerShell", (0, 0, 800, 600))
+
+
 class Opening:
     """An app that is started, and what is in front some seconds later."""
 
     def __init__(self, monkeypatch, now, later=None, after=0.0):
         self.clock, self.started = 0.0, []
-        there = [now, api.Window(3, 9, "Terminal", "Windows PowerShell", (0, 0, 800, 600))]
 
         def front():
             return later if later and self.started and self.clock >= after else now
 
+        def there(**_):
+            return list({window.id: window for window in (CHROME, TERMINAL, front()) if window}.values())
+
         clock = types.SimpleNamespace(monotonic=lambda: self.clock, sleep=self.sleep)
         for part, does in {
             (hands, "time"): clock, (hands, "_start"): lambda name, target: self.started.append(name),
-            (api, "front"): front, (api, "windows"): lambda **_: [*there, *([front()] if front() not in there else [])],
+            (api, "front"): front, (api, "windows"): there,
             (apps, "own_name"): lambda window: window.kind, (apps, "open_as"): lambda name: [],
-            (apps, "id_of"): lambda name: name, (api, "to_front"): lambda id: True,
+            (apps, "is_terminal"): lambda window: window.kind == "Terminal", (apps, "id_of"): lambda name: name,
+            (api, "to_front"): lambda id: True,
         }.items():  # fmt: skip
             monkeypatch.setattr(*part, does)
         self.hands = hands.WinHands({})
@@ -544,13 +551,16 @@ class Opening:
         self.clock += seconds
 
 
-CHROME = api.Window(1, 7, "Google Chrome", "News", (0, 0, 800, 600))
-
-
 def test_a_slow_app_gets_time_to_open(monkeypatch):
     its = Opening(monkeypatch, CHROME, api.Window(2, 8, "Notepad", "Untitled", (0, 0, 800, 600)), after=9)
     its.hands.open("Notepad")
     assert its.started == ["Notepad"] and 9 <= its.clock < 9.2
+
+
+def test_a_page_that_changes_its_title_is_not_the_app_that_opens(monkeypatch):
+    its = Opening(monkeypatch, CHROME, api.Window(1, 7, "Google Chrome", "The next song", (0, 0, 800, 600)), after=2)
+    with pytest.raises(RuntimeError, match="Notepad has no window yet"):
+        its.hands.open("Notepad")
 
 
 def test_an_app_without_a_window_ends_the_order(monkeypatch):
@@ -566,13 +576,14 @@ def test_an_app_without_a_window_ends_the_order(monkeypatch):
     assert its.clock < 1
 
 
-@pytest.mark.parametrize("later", [
-    api.Window(3, 9, "Terminal", "Command Prompt", (0, 0, 800, 600)),  # a window that was there, behind the others
-    api.Window(4, 9, "Terminal", "Command Prompt", (0, 0, 800, 600)),  # a new one
-    api.Window(1, 7, "Google Chrome", "Command Prompt", (0, 0, 800, 600)),  # the same one, with another title
+@pytest.mark.parametrize("now, later", [
+    (CHROME, 3),  # a window that was there, behind the others
+    (CHROME, 4),  # a new one
+    (TERMINAL, 3),  # one more tab in the window in front
+    (None, 3),  # and nothing was in front
 ])  # fmt: skip
-def test_the_command_prompt_opens_in_the_terminal(monkeypatch, later):
-    its = Opening(monkeypatch, CHROME, later, after=0.5)
+def test_the_command_prompt_opens_in_the_terminal(monkeypatch, now, later):
+    its = Opening(monkeypatch, now, api.Window(later, 9, "Terminal", "Command Prompt", (0, 0, 800, 600)), after=0.5)
     its.hands.open("Command Prompt")
     assert hands.NO_WINDOW <= its.clock < hands.NO_WINDOW + 0.2
 

@@ -164,6 +164,10 @@ def windows(what=""):
 def no_first_start():
     """A new Windows 11 begins with questions over the whole screen. Take them away on this test machine."""
     if any(a.kind == "Shell_OOBEProxy" for a in api.windows()):
+        # this machine opens a window of Linux again and again. From now on, a small program that does nothing starts
+        options = r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\wsl.exe"
+        print("no Linux:", subprocess.run(["reg", "add", options, "/v", "Debugger", "/t", "REG_SZ", "/d", "systray.exe", "/f"],
+                                          capture_output=True, text=True).stdout.strip())  # fmt: skip
         for exe in ("WWAHost.exe", "UserOOBEBroker.exe", "CloudExperienceHostBroker.exe"):
             r = subprocess.run(["taskkill", "/f", "/im", exe], capture_output=True, text=True)
             print("first start:", exe, (r.stdout + r.stderr).strip())
@@ -769,6 +773,8 @@ def bar():
             shot("bar")
             windows("with the bar")
             print("status:", app.status(), "| practice:", bar_.practice)
+            wide = api.windows() and next((a.box[2] for a in api.windows() if a.id == bar_.id), bar_.root.winfo_width())
+            good(abs(wide - 600 * api.scale(bar_.id)) < 9, "the bar is as wide as this screen asks for", (wide, api.scale(bar_.id)))
             before = api.user32.GetForegroundWindow()
             click(bar_.tick)
             time.sleep(0.3)
@@ -995,11 +1001,21 @@ def claude():
         good("claude auth login" in str(e), f"it says that nobody signed in ({time.monotonic() - start:.1f} s)", str(e))
     part("Claude Code uses it")
     exe = Path(sys.executable).parent / "Scripts" / "echodive.exe"
-    for line in (f'claude mcp add --scope user echodive -- "{exe}" mcp', "claude mcp list"):
+    print(subprocess.run("npm install -g @openai/codex", shell=True, capture_output=True, text=True).stdout[-300:])
+
+    def shell(line):
         got = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", line],
                              capture_output=True, text=True, encoding="utf-8")  # fmt: skip
-        print(">", line, "\n", got.stdout[-600:], got.stderr[-600:])
-    good("onnected" in got.stdout and "ailed" not in got.stdout, "Claude Code finds it", got.stdout[-200:])
+        print(">", line, "\n", got.stdout[-700:], got.stderr[-700:])
+        return got.stdout
+
+    for two in ("--", "'--'"):  # PowerShell keeps the first for itself when it starts a script
+        shell(f'claude mcp add --scope user echodive {two} "{exe}" mcp')
+        good(f"{exe} mcp" in shell("claude mcp list"), f"Claude Code knows it, with {two}")
+        shell("claude mcp remove --scope user echodive")
+        shell(f'codex mcp add echodive {two} "{exe}" mcp')
+        good("echodive.exe" in shell("codex mcp list"), f"Codex knows it, with {two}")
+        shell("codex mcp remove echodive")
 
 
 def model():

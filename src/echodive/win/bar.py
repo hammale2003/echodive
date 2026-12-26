@@ -37,7 +37,8 @@ class Bar:
         self.root = tk.Tk()
         self.root.withdraw()
         self.root.title("Echodive")
-        self.scale = self.root.winfo_fpixels("1i") / 96
+        self.scale = api.scale(self.root.winfo_id())
+        self.root.tk.call("tk", "scaling", self.scale * 96 / 72)  # Tk only knows how it was when you signed in
         self._build()
         self.root.update_idletasks()
         self.id = api.user32.GetAncestor(self.root.winfo_id(), 2)

@@ -6,14 +6,15 @@ PC of their own so far, so [tell how it went](#tell-how-it-went), also when ever
 
 ## Start it
 
-You need Windows 11 (or a recent Windows 10), Python 3.11 or later, and Git. If one of the two is missing:
+You need Windows 11 (or a recent Windows 10), Python 3.11 or later, and Git. If one of the last two is missing, run its
+line in the Terminal, and open a new Terminal after that:
 
 ```powershell
 winget install Python.Python.3.12
 winget install Git.Git
 ```
 
-**1. Download it and install it.** Open the Terminal, and run one line after the other:
+**1. Download it and install it.** Run one line after the other in the Terminal:
 
 ```powershell
 git clone https://github.com/hammale2003/echodive.git
@@ -49,6 +50,13 @@ an order such as *open Notepad and write hello*, and press Enter. It begins in p
 and touches nothing. The button in the bar switches to the real thing.
 
 **Esc Esc** stops it at once, and so does the button **Stop**.
+
+**From Claude Code or Codex.** With the bar open, they can use it too. Run one of these in the folder of Echodive:
+
+```powershell
+claude mcp add --scope user echodive '--' "$PWD\.venv\Scripts\echodive.exe" mcp
+codex mcp add echodive '--' "$PWD\.venv\Scripts\echodive.exe" mcp
+```
 
 ## What works, and what does not yet
 

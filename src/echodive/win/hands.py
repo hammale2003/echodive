@@ -458,14 +458,16 @@ class WinHands:
 
     @staticmethod
     def _came(target, known, before, late):
-        """Is the window of this app in front? `late`: then another one that came to the front is taken for it, because
-        the Command Prompt opens in the Terminal."""
+        """Is the window of this app in front? `late`: then another one that came to the front is taken for it. The
+        Command Prompt opens in the Terminal, also as one more tab in it."""
         window = api.front()
         if window and apps.own_name(window) == target:
             return True
         if not late:
             return False
-        if window and (window.id not in known or before and (window.id, window.title) != (before.id, before.title)):
+        if window and (window.id not in known or before is None or window.id != before.id):
+            return True
+        if window and window.title != before.title and apps.is_terminal(window):
             return True
         new = [w for w in api.windows() if w.id not in known and not w.aside and min(w.box[2:]) > api.AN_ICON]
         for behind in [*[w for w in apps.open_as(target) if not w.away], *new][:1]:  # Windows left it there
