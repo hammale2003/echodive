@@ -64,8 +64,8 @@ BEFORE = {
 
 CASES = [
     ("start a new email", MAIL, lambda m: str(m) == "click 1"),
-    ("search my mail for Freefall", MAIL,
-     lambda m: m.id == 3 and (m.verb == "click" or "freefall" in m.text.lower())),
+    ("search my mail for Marrakech", MAIL,
+     lambda m: m.id == 3 and (m.verb == "click" or "marrakech" in m.text.lower())),
     ("commence un nouveau message", MAIL, lambda m: str(m) == "click 1"),
     ("fill in the city Paris", FORM, lambda m: m.id == 2 and (m.verb == "click" or m.text == "Paris")),
     ("go to the next step, the city is Lyon", FORM, lambda m: m.id == 2),
