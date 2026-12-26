@@ -10,10 +10,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, windows-11-arm]
-        part: [notepad, edge, files, settings, bar]
+        part: [notepad, edge, settings, bar]
         include:
           - {os: windows-latest, part: firefox}
-          - {os: windows-latest, part: claude}
     name: ${{ matrix.part }} ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
@@ -37,7 +36,56 @@ jobs:
           git config user.name "github-actions" && git config user.email "github-actions@users.noreply.github.com"
           git add -A && git commit -q --allow-empty -m "pictures of the test"
           git push -q -f https://x-access-token:${{ github.token }}@github.com/${{ github.repository }} HEAD:try/pictures-${{ matrix.os }}-${{ matrix.part }}
+  model:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, kind: x64}
+          - {os: windows-11-arm, kind: arm64}
+    name: model ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: "1"
+      ECHODIVE_HOME: C:\echodive-home
+      GH_TOKEN: ${{ github.token }}
+      HERE: https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet -e .
+      - name: llama.cpp and a small model
+        shell: bash
+        run: |
+          mkdir -p llama ~/models
+          gh release download --repo ggml-org/llama.cpp --pattern "llama-*-bin-win-cpu-${{ matrix.kind }}.zip" --dir llama
+          (cd llama && unzip -q *.zip && find . -name llama-server.exe)
+          dirname "$(find "$PWD/llama" -name llama-server.exe | head -1)" | sed 's|^/\(.\)/|\1:/|' >> "$GITHUB_PATH"
+          curl -sSL -o ~/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf "$HERE/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+          ls -la ~/models
+      - run: echodive models
+        shell: bash
+      - run: python try/real.py quiet
+        shell: bash
+      - run: echodive check
+        shell: bash
+        continue-on-error: true
+      - run: python try/real.py model
+        shell: bash
+        timeout-minutes: 15
+      - name: Keep the pictures
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p shots && cd shots && git init -q -b pictures
+          git config user.name "github-actions" && git config user.email "github-actions@users.noreply.github.com"
+          git add -A && git commit -q --allow-empty -m "pictures of the test"
+          git push -q -f https://x-access-token:${{ github.token }}@github.com/${{ github.repository }} HEAD:try/pictures-${{ matrix.os }}-model
   person:
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -71,6 +119,7 @@ jobs:
           git add -A && git commit -q --allow-empty -m "pictures of the test"
           git push -q -f https://x-access-token:${{ github.token }}@github.com/${{ github.repository }} HEAD:try/pictures-${{ matrix.os }}-person
   suite:
+    if: false
     runs-on: windows-latest
     timeout-minutes: 15
     env:

@@ -83,10 +83,51 @@ def missing(name):
         SHOWN.add(name)
         screen = see(f"!!! {name} is not on the map")
         windows("then")
+        why(screen.window.id)
         if screen.window and (root := uia.window(screen.window.id)):
             tree(root, 1, 14)
         shot(f"missing-{re.sub(r'[^a-z]', '', name.lower())}")
     return Element(0, "none", "")
+
+
+def why(id):
+    """Which part of a window cannot be read, and what Windows says about it."""
+    com = uia._com()
+    for name, wanted in (("what is seen", com.seen), ("all", com.all), ("only itself", com.one)):
+        try:
+            com.asks.ElementFromHandleBuildCache(id, wanted)
+            print(f"  {name}: can be read")
+        except com.errors as e:
+            print(f"  {name}: {e!r}"[:200])
+
+    def down(el, deep):
+        walk, part = com.asks.CreateTreeWalker(com.seen.TreeFilter), None
+        try:
+            part = walk.GetFirstChildElementBuildCache(el, com.one)
+        except com.errors as e:
+            print("  " * deep, "its first part:", repr(e)[:150])
+        while part:
+            node = uia._node(part)
+            start = time.perf_counter()
+            try:
+                part.BuildUpdatedCache(com.seen)
+            except com.errors as e:
+                took = (time.perf_counter() - start) * 1000
+                print("  " * deep, f"{node.kind} {node.name[:40]!r} {node.box} {node.toolkit} id={node.id!r} pid={node.pid} {took:.0f} ms", repr(e)[:150])
+                down(part, deep + 1)
+            try:
+                part = walk.GetNextSiblingElementBuildCache(part, com.one)
+            except com.errors as e:
+                print("  " * deep, "the next part:", repr(e)[:150])
+                break
+
+    try:
+        down(com.asks.ElementFromHandleBuildCache(id, com.one), 1)
+    except com.errors as e:
+        print("  not even that:", repr(e)[:150])
+    start = time.perf_counter()
+    root = uia.window(id)
+    print(f"  uia.window: {root and len(root.parts)} parts in {(time.perf_counter() - start) * 1000:.0f} ms", flush=True)
 
 
 def until(ask, seconds=5):
@@ -138,14 +179,19 @@ def no_first_start():
             if in_the_start():
                 api.press([(0x1B, False)])
                 time.sleep(0.7)
-        linux = lambda: [a for a in api.windows() if a.title.lower().endswith("wsl.exe")]  # noqa: E731
-        if until(linux, 25):  # this machine opens it by itself, a while after somebody signed in
-            print("first start: a window of Linux came by itself")
-            for a in linux():
-                api.close(a.id)
-            subprocess.run(["taskkill", "/f", "/im", "wsl.exe"], capture_output=True)
-            until(lambda: not linux(), 5)
+        threading.Thread(target=no_linux, daemon=True).start()
         windows("after the first start")
+
+
+def no_linux():
+    """This machine opens a window of Linux by itself, a while after somebody signed in, and it stands in front."""
+    while True:
+        for a in api.windows():
+            if a.title.lower().endswith("wsl.exe"):
+                api.close(a.id)
+                subprocess.run(["taskkill", "/f", "/im", "wsl.exe"], capture_output=True)
+                print("(a window of Linux came by itself, and is closed again)", flush=True)
+        time.sleep(0.2)
 
 
 def policy(where, **values):
@@ -183,7 +229,13 @@ def notepad():
     tries("change one word", hands.replace, screen, area, "marche", "roule")
     good(until(lambda: now() == ALL.replace("marche", "roule"), 2), "only that word changed", now())
     tries("change a word behind a smiley", hands.replace, screen, area, "fin", "end")
-    good(until(lambda: now() == ALL.replace("marche", "roule").replace("fin", "end"), 4), "that one too", now())
+    good(until(lambda: now() == ALL.replace("marche", "roule").replace("fin", "end"), 2), "that one too", now())
+    for old, new in (("roule", "danse"), ("danse", "monte"), ("monte", "roule")):  # each as long as the one before
+        tries(f"{old} becomes {new}", hands.replace, screen, area, old, new)
+        node = uia.again(area.ref)
+        print(f"  what Windows says: {uia._said(uia._document(node))!r}, its value: {node.value!r}, the field itself: "
+              f"{api.written_in(node.window, 999)!r}, {node.toolkit} {api.kind_of(node.window)!r}")
+        good(until(lambda new=new: new in now(), 2), f"{new} is there", now())
     tries("take a word away", hands.replace, screen, area, "Zweite ", "")
     good(until(lambda: "\nZeile" in now(), 2), "it is gone", now())
     tries("write more", hands.type, screen, area, "\nmore")
@@ -258,30 +310,35 @@ def browser(exe, *flags):
     good("page.html" in screen.page, "the address of the page", screen.page)
     log = lambda: next((t for t in hands.look().texts), "")  # noqa: E731
     says = lambda text: until(lambda: any(text in t for t in hands.look().texts), 3)  # noqa: E731
-    field = lambda name: find(hands.look(), name) or missing(name)  # noqa: E731
+    place = lambda name, screen: find(screen, name, "textarea") or find(screen, name, "textfield")  # noqa: E731
+    field = lambda name: place(name, hands.look()) or missing(name)  # noqa: E731
     good(find(screen, "Secret") is not None and find(screen, "Secret").secure, "the password field is known")
     good(find(screen, "Fixed") is None, "what nobody can write in is no field")
     part("the page: write")
-    name = find(screen, "Name")
+    name = place("Name", screen)
     tries("write a name", hands.type, screen, name, "Sam Blue")
     good(until(lambda: field("Name").text == "Sam Blue", 2), "it is there", field("Name").text)
     tries("write another one", hands.type, screen, name, "Ada")
     good(until(lambda: field("Name").text == "Ada", 2), "it took its place", field("Name").text)
-    message = find(screen, "Message")
+    message = place("Message", screen)
     good(message and message.role == "textarea", "a field with lines", message and message.line())
     tries("correct one word of the message", hands.replace, screen, message, "two", "three")
     good(until(lambda: field("Message").text == "one\nthree", 2), "only that word", field("Message").text)
     tries("write two more lines", hands.type, screen, message, "\nfour\nfive")
     good(until(lambda: field("Message").text == "one\nthree\nfour\nfive", 2), "at its end", field("Message").text)
-    body = find(screen, "Body")
+    body = place("Body", screen)
     good(body and body.role == "textarea", "a letter that is a part of the page", body and body.line())
     tries("correct one word of the letter", hands.replace, screen, body, "second", "third")
     good(until(lambda: "third line" in field("Body").text, 2), "only that word", field("Body").text)
     tries("write above it", hands.type, screen, body, "Hello\n", top=True)
-    good(until(lambda: field("Body").text.startswith("Hello"), 2), "it is above", field("Body").text)
-    chat = find(screen, "Chat")
+    good(until(lambda: field("Body").text == "Hello\nDear all\nthird line", 2), "it is above", field("Body").text)
+    tree(uia._whole(body.ref) or body.ref, 1)
+    chat = place("Chat", screen)
+    print(chat.line())
     tries("two lines in a chat", hands.type, screen, chat, "first\nsecond")
-    good(until(lambda: field("Chat").text.strip() == "first\nsecond", 2), "nothing was sent", field("Chat").text)
+    several = "first\nsecond" if chat.role == "textarea" else "first second"  # Firefox does not say what it is
+    good(until(lambda: field("Chat").text.strip() == several, 2), "nothing was sent", field("Chat").text)
+    tree(uia._whole(chat.ref) or chat.ref, 1)
     good(not any("SENT" in t for t in hands.look().texts), "really nothing", log())
     part("the page: press")
     for label, wants in (("A div button", "div"), ("Remember me", "box true"), ("Send it", "sent"), ("Play", "now Pause"),
@@ -365,6 +422,17 @@ def browser(exe, *flags):
              gate.check(Move("press", text="enter"), hands.look(), last_typed=bar))  # fmt: skip
         hands.press(screen, "enter")
         good(until(lambda: "Second page" in api.front().title, 5), "it went there", api.front().title)
+    screen = hands.look()
+    if copilot := find(screen, "Chat", "button") or find(screen, "Copilot", "button"):
+        part("a bar beside the page")
+        print(copilot.line())
+        tries("open it", hands.click, screen, copilot)
+        for seconds in (0.5, 2, 4):
+            time.sleep(seconds)
+            screen = see(f"after {seconds} s", show=seconds == 4)
+            why(screen.window.id)
+        good(find(screen, "Hello") is not None, "the page is still on the map")
+        shot("page-bar")
     app = apps.own_name(api.front())
     tries("quit it", hands.quit, app)
     windows("after quit")
@@ -496,10 +564,13 @@ def settings():
         time.sleep(1.5)
         screen = see("the calculator")
         shot("calculator")
-        for name in ("Seven", "Plus", "Five", "Equals"):
+        old = find(screen, "Seven", "button") is None  # the one of Windows for servers calls its buttons "7" and "Add"
+        for name in ("7", "Add", "5", "Equals") if old else ("Seven", "Plus", "Five", "Equals"):
             if good((el := find(screen, name, "button")) is not None, f"{name} is there"):
                 tries(f"press {name}", hands.click, screen, el)
                 time.sleep(0.2)
+        if old:
+            tree(uia.window(hands.look().window.id), 1, 5)
         says = lambda: [*(now := hands.look()).texts, *(e.label for e in now.elements)]  # noqa: E731
         good(until(lambda: any(re.search(r"\b12\b", t) for t in says()), 3), "it says 12", says()[:9])
         tries("quit it", hands.quit, "Calculator")
@@ -690,6 +761,60 @@ def claude():
         good("claude auth login" in str(e), f"it says that nobody signed in ({time.monotonic() - start:.1f} s)", str(e))
 
 
+def model():
+    """The whole of it, as a person has it who has no account anywhere: a small model on this machine, without a
+    graphics card, and orders that are written into the bar."""
+    import echodive.win.app as win_app
+
+    app = win_app.App()
+    app.cfg["mode"] = "act"
+    bar_ = app.bar
+    api.user32.SetWindowDisplayAffinity(bar_.id, 0)
+    text = lambda: next((e.text for e in hands.look().elements if e.role == "textarea"), "")  # noqa: E731
+
+    def order(words, wants, seconds=150):
+        start = time.monotonic()
+        api.to_front(bar_.id)
+        bar_.todo.put(bar_._take_the_keys)
+        time.sleep(0.4)
+        api.write(words)
+        time.sleep(0.2)
+        api.press([(0x0D, False)])
+        got = until(wants, seconds)
+        took = time.monotonic() - start
+        until(lambda: app.diver.status == "ready", 60)
+        good(got, f"{words!r} ({took:.1f} s)", app.diver.last_result)
+        shot(re.sub(r"[^a-z]+", "-", words.lower())[:30])
+        time.sleep(1)
+
+    def you():
+        try:
+            part("the model starts")
+            start = time.monotonic()
+            until(lambda: app.diver.cfg and getattr(win_app.engine.ENGINE, "model", ""), 200)
+            print(f"ready after {time.monotonic() - start:.1f} s:", win_app.engine.ENGINE.model, "|", app.status())
+            time.sleep(2)
+            part("orders")
+            order("open Notepad and write hello", lambda: text() == "hello")
+            print("Notepad says", repr(text()))
+            order("change hello to good morning", lambda: "good morning" in text().lower() and "hello" not in text().lower())
+            print("Notepad says", repr(text()))
+            order("open the settings", lambda: hands.look().app == "Settings")
+            order("go to Personalization", lambda: any("Background" in e.label for e in hands.look().elements))
+            order("close the settings", lambda: hands.look().app != "Settings")
+            order("open the calculator", lambda: hands.look().app == "Calculator")
+            windows("at the end")
+        except Exception:
+            traceback.print_exc(file=sys.stdout)
+            BAD.append("the model broke")
+        finally:
+            sys.stdout.flush()
+            app.leave()
+
+    threading.Thread(target=you, daemon=True).start()
+    bar_.run()
+
+
 def bat():
     """A double click on the file that starts it, as a person would do it."""
     part("Start Echodive.bat")
@@ -720,7 +845,7 @@ def bat():
 
 
 if __name__ == "__main__":
-    faulthandler.dump_traceback_later(280, exit=True, file=sys.stdout)
+    faulthandler.dump_traceback_later(840 if sys.argv[1] == "model" else 280, exit=True, file=sys.stdout)
     uia.start()
     windows("at the start")
     no_first_start()

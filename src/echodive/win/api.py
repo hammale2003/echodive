@@ -88,6 +88,7 @@ user32 = _Dll(
     PostMessageW=(w.BOOL, w.HWND, w.UINT, w.WPARAM, w.LPARAM),
     RegisterHotKey=(w.BOOL, w.HWND, ctypes.c_int, w.UINT, w.UINT),
     SendInput=(w.UINT, w.UINT, ctypes.c_void_p, ctypes.c_int),
+    SendMessageTimeoutW=(w.LPARAM, w.HWND, w.UINT, w.WPARAM, ctypes.c_void_p, w.UINT, w.UINT, POINTER(ctypes.c_size_t)),
     SetCursorPos=(w.BOOL, ctypes.c_int, ctypes.c_int),
     SetForegroundWindow=(w.BOOL, w.HWND),
     SetLayeredWindowAttributes=(w.BOOL, w.HWND, w.DWORD, w.BYTE, w.DWORD),
@@ -138,6 +139,7 @@ ON_TOP, ASIDE = 0x8, 0x80 | 0x8000000 | 0x20  # styles: above all others, and a 
 CLOAKED, AS_SEEN, CORNERS = 14, 9, 33  # hidden although it says that it is there, its edges without the shadow, ...
 SMALLEST, AN_ICON = 10, 60  # pixels of a menu, and of a window that you can work in
 CLOSE, RESTORE = 0x10, 9
+TEXT, LENGTH, ANSWERS = 0xD, 0xE, 500  # what a field is asked for, and how many milliseconds it has for that
 IN_FRONT = 0.8  # seconds that a window may need to come to the front
 KEY, MOUSE = 1, 0  # kinds of input
 FAR, UP, A_LETTER = 0x1, 0x2, 0x4  # of a key: with the arrows and not with the numbers, let go, and no key but a letter
@@ -296,9 +298,24 @@ def scale(window):
     return (user32.GetDpiForWindow(window) or 96) / 96
 
 
+# fields that are a window of their own, as in the first programs for Windows
 def has_lines(field):
     """Is there room for more than one line in this old field?"""
     return bool(user32.GetWindowLongW(field, -16) & 0x4)
+
+
+def _asks(field, what, size=0, answer=None):
+    """The number that it answers, or None when its program does not answer in time."""
+    got = ctypes.c_size_t()
+    return got.value if user32.SendMessageTimeoutW(field, what, size, answer, 0x2, ANSWERS, byref(got)) else None
+
+
+def written_in(field, most):
+    """What is written in it, or None when it does not say. Any other window would say its title."""
+    if "edit" not in kind_of(field).lower() or (length := _asks(field, LENGTH)) is None:
+        return None
+    letters = ctypes.create_unicode_buffer(min(length, most) + 1)
+    return letters.value if _asks(field, TEXT, len(letters), letters) is not None else None
 
 
 def to_front(window):

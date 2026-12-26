@@ -10,6 +10,8 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from . import api
+
 # What is asked about each thing, all at once: its name here, and what Windows calls it.
 ASKED = {
     "name": "Name", "enabled": "IsEnabled", "secret": "IsPassword", "focused": "HasKeyboardFocus", "pid": "ProcessId",
@@ -26,6 +28,8 @@ PRESSES = {"Invoke": "Invoke", "Toggle": "Toggle", "Select": "SelectionItem", "E
 PATIENCE = 2000  # milliseconds for an app that does not answer
 ANSWERS = 1.0  # seconds for a press. A button may only answer when the question that it opened is closed again
 TOO_LATE = -2146233083  # what Windows says when an app took longer than that
+IN_PIECES = 1.5  # seconds to read a window part by part, when it cannot be read at once
+OLD = ("Win32", "WinForm")  # each field is a window of its own there
 LONGEST = 20000  # characters of a text that is read
 READ_ONLY = 40015  # the number that Windows has for "nobody can write in this text"
 A_DEFAULT = 0x100  # and for the button that Enter presses
@@ -183,10 +187,29 @@ def _parts(el):
 def window(id, everything=False):
     """A window with all that can be seen in it, or None. `everything`: also what is scrolled away."""
     com = _com()
+    wanted = com.all if everything else com.seen
     for _ in range(2):  # an app that is just starting may miss the first question
         with contextlib.suppress(*com.errors):
-            return _node(com.asks.ElementFromHandleBuildCache(id, com.all if everything else com.seen))
+            return _node(com.asks.ElementFromHandleBuildCache(id, wanted))
+    with contextlib.suppress(*com.errors):
+        return _in_pieces(com.asks.ElementFromHandleBuildCache(id, com.one), wanted, time.monotonic() + IN_PIECES)
     return None
+
+
+def _in_pieces(el, wanted, end):
+    """One part that does not answer hides all the others, as the bar of Copilot does in Edge. So each part is asked by
+    itself, and only that one is left out."""
+    com, node, part = _com(), _node(el), None
+    node.inside, walk = [], com.asks.CreateTreeWalker(wanted.TreeFilter)
+    with contextlib.suppress(*com.errors):
+        part = walk.GetFirstChildElementBuildCache(el, com.one)
+        while part and time.monotonic() < end:
+            try:
+                node.inside.append(_node(part.BuildUpdatedCache(wanted)))
+            except com.errors:
+                node.inside.append(_in_pieces(part, wanted, end))
+            part = walk.GetNextSiblingElementBuildCache(part, com.one)
+    return node
 
 
 @_quiet
@@ -330,18 +353,49 @@ def text(node, most=LONGEST):
     """All that is written in it now."""
     if node.secret:
         return ""
+    # Windows only looks again at an old field when its text is longer or shorter than before. "At 8" stays for it when
+    # you make "at 9" of it.
+    if node.window and node.toolkit in OLD and (said := api.written_in(node.window, most)) is not None:
+        return flat(said)
     whole = _document(node) if "Text" in node.can and node.live is not None else None
     said = _said(whole, most) if whole else None
     if said and not node.value and said.strip() == node.name.strip() and node.kind == "Edit":
         return ""  # Chrome reads out what an empty place to write is called
-    return (flat(node.value) if said is None else said)[:most]
+    return with_its_lines(node, flat(node.value) if said is None else said)[:most]
+
+
+def with_its_lines(node, said):
+    """Firefox leaves out where a line ends when each line is a thing of its own, as in a mail."""
+    if node.toolkit != "Gecko" or not said or "\n" in said:
+        return said
+    lines = _lines(node if node.parts else _whole(node) or node)
+    return lines if lines.replace("\n", "") == said else said
+
+
+@_quiet
+def _whole(node):
+    """The same thing as it is now, with all that it holds."""
+    return _node(node.live.BuildUpdatedCache(_com().all)) if node.live else None
+
+
+def _lines(node):
+    lines, end = [""], None
+    for part in node.parts:
+        top, high = part.box[1], part.box[3]
+        if end is not None and high and top >= end - 2 and not lines[-1].endswith("\n"):
+            lines.append("")
+        lines[-1] += flat(part.name) if part.kind == "Text" else _lines(part).removesuffix("\n")
+        end = top + high if high else end
+    return "\n".join(lines)
 
 
 def written(node):
     """What was written in it when the window was read. Only what did not come along then is asked for."""
     if node.secret:
         return ""
-    return flat(node.value)[:LONGEST] if node.value or "Value" in node.can and node.toolkit == "Chrome" else text(node)
+    if node.toolkit not in OLD and (node.value or "Value" in node.can and node.toolkit == "Chrome"):
+        return with_its_lines(node, flat(node.value))[:LONGEST]
+    return text(node)
 
 
 @_quiet

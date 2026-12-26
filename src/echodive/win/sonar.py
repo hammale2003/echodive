@@ -287,7 +287,8 @@ class _Walk:
         if node.window and node.toolkit in ("Win32", "WinForm"):
             return api.has_lines(node.window)
         lines = {part.box[1] for part in node.parts if part.kind == "Text"}  # Firefox does not say it
-        return "\n" in uia.flat(node.value) or len(lines) > 1 or node.box[3] > A_LINE * self.scale
+        blocks = any(part.kind != "Text" for part in node.parts)  # a letter in a page, and no field of a form
+        return blocks or "\n" in uia.flat(node.value) or len(lines) > 1 or node.box[3] > A_LINE * self.scale
 
     def _of_the_window(self, node):
         """The buttons that every window has. Windows gives them a name for programs, which is no word of yours."""

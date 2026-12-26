@@ -2,6 +2,7 @@
 Server 2025 and on Windows 11."""
 
 import importlib
+import types
 
 import pytest
 
@@ -210,6 +211,83 @@ def test_the_menu_of_a_right_click_is_drawn_twice():
         return n("Pane", "", (490, 290 + moved, 220, 110), *entries, toolkit="XAML")
 
     assert lines(seen(popup(0), popup(5), above=True)) == ["menuitem Open", "menuitem Cut", "menuitem Delete"]
+
+
+def test_firefox_leaves_out_where_a_line_ends():
+    """This is how it describes a letter. Its text would be "Dear allsecond lineSee you there."."""
+    f = {"toolkit": "Gecko"}
+    text = lambda words, top, left=17: n("Text", words, (left, top, 50, 20), **f)  # noqa: E731
+    line = lambda top, *parts: n("Group", "", (17, top, 990, 20), *parts, **f)  # noqa: E731
+    parts = (line(271, text("Dear all", 271)), line(291), line(311, text("second line", 311)),
+             line(331, text("See ", 331), n("Hyperlink", "you", (60, 331, 30, 20), text("you", 331, 60), **f),
+                  text(" there.", 331, 90)))  # fmt: skip
+    letter = n("Edit", "Body", (12, 266, 1000, 90), *parts, value="Dear allsecond lineSee you there.", fixed=False,
+               can="Value Text", **f)  # fmt: skip
+    whole = (0, 0, 1024, 720)
+    screen = seen(n("Window", "Mail", whole, letter, **f), app="Firefox", bounds=whole)
+    assert screen.elements[0].role == "textarea"
+    assert screen.elements[0].text == "Dear all\n\nsecond line\nSee you there."
+    name = n("Edit", "Name", (12, 100, 200, 22), text("Ada", 100), value="Ada", fixed=False, can="Value Text", **f)
+    screen = seen(n("Window", "Mail", whole, name, **f), app="Firefox", bounds=whole)
+    assert screen.elements[0].line() == '[1] textfield "Name" = "Ada"'
+
+
+def test_an_old_field_is_asked_itself(monkeypatch):
+    """What Windows says of it stays the old text when the new one is as long."""
+    monkeypatch.setattr(api, "kind_of", lambda field: {5: "Edit", 6: "_WwG"}[field])
+
+    def asks(field, what, size=0, answer=None):
+        if answer is not None:
+            answer.value = "at 9\r\n"
+        return 6
+
+    monkeypatch.setattr(api, "_asks", asks)
+    monkeypatch.setattr(uia, "_document", lambda node: node.name)
+    monkeypatch.setattr(uia, "_said", lambda whole, most: "at 8")
+    field = n("Edit", "Time", window=5, toolkit="Win32", can="Value Text", live=object())
+    assert uia.text(field) == uia.written(field) == "at 9\n"
+    field.window = 6  # this window would say its title
+    assert uia.text(field) == "at 8"
+
+
+class Broken(Exception):
+    pass
+
+
+class Live:
+    """A part of a window that can be asked for all that it holds, unless something in there does not answer."""
+
+    def __init__(self, name, *parts, broken=False):
+        self.name, self.parts, self.broken = name, parts, broken or any(part.broken for part in parts)
+
+    def BuildUpdatedCache(self, wanted):
+        if self.broken and wanted == "all":
+            raise Broken
+        return self
+
+    def GetFirstChildElementBuildCache(self, el, wanted):
+        self.ways = dict(zip(el.parts, el.parts[1:], strict=False)) | getattr(self, "ways", {})
+        return next(iter(el.parts), None)
+
+    def GetNextSiblingElementBuildCache(self, el, wanted):
+        return self.ways.get(el)
+
+
+def test_a_part_that_does_not_answer_hides_nothing_else(monkeypatch):
+    """With the bar of Copilot in Edge, nothing of the page was on the map."""
+    page = Live("page", Live("Send"), Live("Name"))
+    window = Live("window", Live("tabs"), Live("middle", page, Live("bar", Live("Copilot", broken=True))), Live("foot"))
+    asks = types.SimpleNamespace(ElementFromHandleBuildCache=lambda id, wanted: window.BuildUpdatedCache(wanted),
+                                 CreateTreeWalker=lambda which: Live("walk"))  # fmt: skip
+    every = type("Every", (str,), {"TreeFilter": None})("all")
+    monkeypatch.setattr(uia, "_com", lambda: types.SimpleNamespace(asks=asks, seen=every, one="one", errors=(Broken,)))
+    monkeypatch.setattr(uia, "_node", lambda el: uia.Node(name=el.name, live=el))
+    monkeypatch.setattr(uia, "_parts", lambda el: [uia._node(part) for part in el.parts])
+
+    def names(node):
+        return [node.name, *(name for part in node.parts for name in names(part))]
+
+    assert names(uia.window(1)) == ["window", "tabs", "middle", "page", "Send", "Name", "bar", "Copilot", "foot"]
 
 
 def test_two_buttons_with_the_same_name():
