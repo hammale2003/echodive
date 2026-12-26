@@ -18,6 +18,7 @@ from . import api, uia
 LOOK_AGAIN = 60  # seconds before a new app is noticed
 BY_ID = "shell:AppsFolder\\"
 FILES, SETTINGS = "Microsoft.Windows.Explorer", "windows.immersivecontrolpanel_"
+EXPLORER = "explorer.exe"  # the program that shows the desktop, the files and the small windows of Windows
 IN_ENGLISH = {FILES: "File Explorer", SETTINGS: "Settings"}  # which the rules for the models call them
 START = "Start"  # the menu with all apps, and its search
 OF_THE_START = (
@@ -90,7 +91,8 @@ def named_in_all_ways(entries, called=api.called):
     names, others = {}, []
     for name, id, exe in entries:
         exe = str(exe).strip('" ')
-        if REMOVES.search(plain(f"{name} {os.path.basename(exe)}")) or exe and not exe.lower().endswith(PROGRAMS):
+        a_text = exe and not exe.startswith("::") and not exe.lower().endswith(PROGRAMS)  # "::" is a part of Windows
+        if a_text or REMOVES.search(plain(f"{name} {os.path.basename(exe)}")):
             continue
         app = App(clean(name, 80), str(id), exe)
         if app.name:
@@ -100,7 +102,8 @@ def named_in_all_ways(entries, called=api.called):
         english = [text for id, text in IN_ENGLISH.items() if app.id.startswith(id)]
         if not english and "!" in app.id:  # Microsoft.WindowsNotepad_8wekyb3d8bbwe!App
             english = [" ".join(HUMPS.findall(app.id.partition("_")[0].rpartition(".")[2]))]
-        for other in (*english, clean(called(app.exe), 80) if app.exe else ""):
+        folder = os.path.basename(app.exe.replace("\\", "/")).lower() == EXPLORER  # a link that only opens one
+        for other in (*english, clean(called(app.exe), 80) if app.exe and not folder else ""):
             if other:
                 names.setdefault(other, app)
     return names
@@ -123,7 +126,7 @@ def own_name(window):
     file, apps = os.path.basename(exe).lower(), list(dict.fromkeys(installed().values()))
     if file in OF_THE_START:
         return START
-    if file == "explorer.exe":
+    if file == EXPLORER:
         return next((app.name for app in apps if app.id == FILES), "File Explorer")
     alike = [app for app in apps if app.exe and os.path.basename(app.exe).lower() == file]
     called = clean(api.called(exe), 80)
@@ -141,8 +144,8 @@ def own_name(window):
 
 
 def is_of_windows(window):
-    """Does it belong to the program that shows the desktop, the files and the small windows of Windows?"""
-    return os.path.basename(api.exe_of(window.pid)).lower() == "explorer.exe"
+    """Is it one of the Explorer, or a small one of Windows itself?"""
+    return os.path.basename(api.exe_of(window.pid)).lower() == EXPLORER
 
 
 def is_terminal(window):

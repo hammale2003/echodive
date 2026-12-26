@@ -111,7 +111,7 @@ class WinHands:
             if e.ref is not None and e.role in FIELDS and any(uia.same(e.ref, part) for part in around):
                 return e
         place = Element(0, "place", name_of(focused) or "the place of the cursor", ref=focused, cursor=True)
-        place.rect, place.secure = focused.box, focused.secure
+        place.rect, place.secure = focused.box, focused.secret
         if not place.secure and focused.kind in ("Edit", "Document", "ComboBox") and uia.can_write(focused):
             place.role, place.text = "textarea", uia.text(focused)
         return place
@@ -162,7 +162,7 @@ class WinHands:
         at = api.pointer()
         mouse = at if api.window_at(*at) == screen.window.id else None
         focused = self._focused(screen)
-        if focused is None or focused.secure:
+        if focused is None or focused.secret:
             return mouse, ""
         return mouse, (uia.marked(focused) or "").strip()[:MOST_MARKED]
 
@@ -336,7 +336,7 @@ class WinHands:
         else:
             self._point_at(el)
         focused = uia.focused()
-        if focused is not None and focused.secure:
+        if focused is not None and focused.secret:
             raise RuntimeError("a password field has the focus")
         return there
 
@@ -446,11 +446,13 @@ class WinHands:
             window = api.front()
             if window and apps.own_name(window) == target:
                 break
-            late = time.monotonic() - start > NO_WINDOW
-            if late and window and window.id not in known:  # the Command Prompt opens in the Terminal
+            if time.monotonic() - start <= NO_WINDOW:
+                continue
+            if window and window.id not in known:  # the Command Prompt opens in the Terminal
                 break
-            if late and (behind := [w for w in apps.open_as(target) if not w.away]):  # Windows left it in the taskbar
-                api.to_front(behind[0].id)
+            new = [w for w in api.windows() if w.id not in known and not w.aside and min(w.box[2:]) > api.AN_ICON]
+            for behind in [*[w for w in apps.open_as(target) if not w.away], *new][:1]:  # Windows left it there
+                api.to_front(behind.id)
         self.drawn = time.monotonic() + APP_DRAWS
 
     @staticmethod

@@ -9,7 +9,7 @@ from ..config import load
 from ..core import prompts
 from ..core.choose import NOT_FOR_US
 from ..core.diver import Diver
-from ..core.spoken import is_stop
+from ..core.instinct import is_stop
 from ..links import bridge
 from . import apps
 from .bar import Bar

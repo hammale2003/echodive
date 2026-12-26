@@ -23,7 +23,7 @@ CAN = ("Invoke", "Toggle", "SelectionItem", "ExpandCollapse", "Value", "Text", "
 FOLDED, UNFOLDED, IN_PART, LEAF = range(4)  # what `opened` says. A leaf cannot be opened
 PRESSES = {"Invoke": "Invoke", "Toggle": "Toggle", "Select": "SelectionItem", "Expand": "ExpandCollapse",
            "Collapse": "ExpandCollapse", "ScrollIntoView": "ScrollItem"}  # fmt: skip
-PATIENCE = 3000  # milliseconds for an app that does not answer
+PATIENCE = 2000  # milliseconds for an app that does not answer
 ANSWERS = 1.0  # seconds for a press. A button may only answer when the question that it opened is closed again
 TOO_LATE = -2146233083  # what Windows says when an app took longer than that
 LONGEST = 20000  # characters of a text that is read
@@ -203,10 +203,21 @@ def focused():
 
 
 @_quiet
-def thing_at(x, y):
-    """The smallest thing at a point of the screen."""
+def _at(x, y):
     com = _com()
     return _node(com.asks.ElementFromPointBuildCache(com.names.tagPOINT(round(x), round(y)), com.one))
+
+
+def thing_at(x, y):
+    """The smallest thing at a point of the screen. Edge and Chrome first say only which page it is, and begin to look
+    for the thing when they are asked."""
+    found = _at(x, y)
+    for _ in range(4):
+        if found is None or found.kind != "Document" or found.toolkit != "Chrome":
+            break
+        time.sleep(0.03)
+        found = _at(x, y)
+    return found
 
 
 @_quiet
@@ -299,8 +310,9 @@ def scroll(node, part):
 
 # texts
 def flat(text):
-    """Windows ends its lines with two signs, or with the wrong one. A model gets one, and so do our own counts."""
-    return (text or "").replace("\r\n", "\n").replace("\r", "\n")
+    """Windows ends its lines with two signs, or with the wrong one. A model gets one, and so do our own counts. And
+    where a page has a picture or an empty field, there is a sign that is no letter."""
+    return (text or "").replace("\r\n", "\n").replace("\r", "\n").replace("\ufffc", "")
 
 
 @_quiet

@@ -104,6 +104,14 @@ WINDOWS = System(
         "thunderbird", "mozilla thunderbird", "mail and calendar", "outlook (new)", "outlook (classic)", "outlook new",
     ),
     words=(
+        (
+            "Restart the app after editing this file.",
+            "Restart the app after editing this file.\n"
+            "# These do nothing on Windows yet: halo, button, pill, talk, guard, whisper, language.",
+        ),
+        ('The menu and "echodive use NAME" write your', '"echodive use NAME" writes your'),
+        ("choose one in the menu and paste it, or run: echodive key", "run: echodive key"),
+        (" macOS asks you for Screen Recording first", ""),
         ("x-apple.systempreferences:com.apple.Sound-Settings.extension", "ms-settings:sound"),
         ("open Safari            ", "open Microsoft Edge    "),
         ("quit Safari            ", "quit Microsoft Edge    "),

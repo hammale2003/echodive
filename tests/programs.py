@@ -1,5 +1,6 @@
 """What a Mac and a PC do in different ways, for the tests."""
 
+import re
 import sys
 from pathlib import Path
 
@@ -15,7 +16,7 @@ def program(path, code):
         return path
     folder = path.parent / "code"
     folder.mkdir(exist_ok=True)
-    (folder / path.name).write_text(code, encoding="utf-8")
+    (folder / path.name).write_text(re.sub(r"\A#!.*", "#!python", code), encoding="utf-8")
     scripts = pytest.importorskip("pip._vendor.distlib.scripts")
     return Path(scripts.ScriptMaker(str(folder), str(path.parent)).make(path.name)[0])
 

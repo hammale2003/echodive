@@ -33,14 +33,16 @@ OF_THE_WINDOW = {
 IN_THE_CORNER = ("Close", "Maximize", "Minimize")  # of a window that draws these buttons itself, from the right
 MAX_ELEMENTS, MAX_TEXTS, MAX_NODES, MAX_SECONDS = 160, 60, 2500, 1.2
 MOST_READ, READ_SECONDS = 12000, 2.0  # characters of a page that is read as a whole, and how long that may take
+LABELLED = ("Edit", "Spinner", "ComboBox", "CheckBox", "RadioButton", "Slider")  # what has its name beside it
 WAKES_UP = 1.0  # seconds that a browser may need to describe its page, the first time that somebody asks
+SHOWS_ITS_NAME = 4.0  # and that an app of the Store may only show its name when it starts
 NEAR = 12  # pixels, from the edge of a window to its close button
 A_LINE = 70  # pixels: a field that is higher than this has room for more than one
 A_PROGRAMS_NAME = re.compile(r"[A-Z]\w*(\.[A-Z]\w*){2,}|[A-Z]\w*(View|Tree|List|Tab)\w*Item")
 OF_A_PROGRAM = ("XAML", "WPF", "WinForm")  # where a thing without a name is called like that
 HUMPS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 AN_ADDRESS = re.compile(r"[a-z][a-z-]+:")
-SO_MUCH_MEMORY = re.compile(r"\s+-\s[^-]*\d[\d.,\s]*[KMG]\w{1,2}$")  # what Edge adds to the name of a tab
+SO_MUCH_MEMORY = re.compile(r"\s+[-–]\s[^-–]*[-–]\s*\d[\d.,\s]*[KMG]\w{1,2}$")  # what Edge adds to the name of a tab
 
 
 @dataclass
@@ -55,6 +57,8 @@ class Around:
     web: bool = False  # on a page
     bar: bool = False  # in the menu bar of the window
     dialog: bool = False
+    above: bool = False  # in a menu or a list that hangs above the window
+    called: str = ""  # how the box is called that a field is a part of
 
 
 class Sonar:
@@ -70,58 +74,63 @@ class Sonar:
             return Screen(name, window.pid, hidden=True, window=window)
         screen = Screen(name, window.pid, clean(window.title, 100), bounds=window.box, window=window)
         screen.browser = apps.is_browser(window.pid)
-        roots = [(self._read(over), Around(dialog=over.kind == DIALOG)) for over in api.above(window)]
+        roots = [(self._read(over), Around(dialog=over.kind == DIALOG, above=True)) for over in api.above(window)]
         root = self._read(window)
         roots.append((root, Around(window.box, dialog=window.kind == DIALOG)))
         fill(screen, [(root, around) for root, around in roots if root], api.is_large(window.id), api.scale(window.id))
         if window.kind == DIALOG and any(e.ref.id == apps.STARTS_ANYTHING for e in screen.elements):
             screen.app = apps.RUN
         elif name == apps.START or apps.is_of_windows(window):
+            lists = {e.home for e in screen.elements if e.role == "row"}
             for e in screen.elements:
-                e.risky = _starts_programs(e, name)
+                e.risky = _starts_programs(e, name, lists)
         if not api.may_touch(window.pid):
             screen.texts.insert(0, "This app runs as administrator. Windows lets no other program touch it.")
         return screen
 
     def _read(self, window):
         """All that can be seen in it. A browser only describes its page when somebody asks, and then needs a moment."""
-        root, end = uia.window(window.id), time.monotonic() + WAKES_UP
-        while root and window.pid not in self.woken and _is_waking_up(root) and time.monotonic() < end:
+        frame = window.kind == api.FRAME
+        root, end = uia.window(window.id), time.monotonic() + (SHOWS_ITS_NAME if frame else WAKES_UP)
+        while root and window.id not in self.woken and _is_waking_up(root, frame) and time.monotonic() < end:
             time.sleep(0.1)
             root = uia.window(window.id) or root
-        self.woken.add(window.pid)
+        self.woken.add(window.id)
         return root
 
     def read(self, screen):
         """All the text of the window, also what is scrolled away: a long mail, a page, a document."""
         root = uia.window(screen.window.id, everything=True) if screen.window else None
-        queue, seen, parts, end = [root] if root else [], 0, [], time.monotonic() + READ_SECONDS
-        while seen < len(queue) and seen < MAX_NODES and sum(map(len, parts)) < MOST_READ and time.monotonic() < end:
-            node, seen = queue[seen], seen + 1
+        ahead, seen, parts, end = [root] if root else [], 0, [], time.monotonic() + READ_SECONDS
+        while ahead and seen < MAX_NODES and sum(map(len, parts)) < MOST_READ and time.monotonic() < end:
+            node, seen = ahead.pop(), seen + 1
             if node.secret or node.kind in SKIPPED or node.kind == "TitleBar":
                 continue
             if node.kind in ROWS and node.toolkit == "DirectUI":  # a file, with its date and its size
                 text, whole = " | ".join(clean(part.value, 120) for part in node.parts if part.kind == "Edit"), True
-            else:
-                whole = node.kind == "Document" or node.kind == "Edit" and "multiline=true" in node.more
+            else:  # Firefox gives a page without its new lines, so there it is read piece by piece
+                whole = node.kind in ("Document", "Edit") and node.toolkit != "Gecko"
                 text = uia.text(node, MOST_READ) if whole else node.name if node.kind == "Text" else ""
             if text.strip():
                 parts.append(text.strip())
             if not (whole and text.strip()):
-                queue.extend(node.parts)
+                ahead.extend(reversed(node.parts))
         return re.sub(r"[ \t]*\n\s*\n\s*", "\n\n", "\n".join(parts))[:MOST_READ]
 
 
-def _starts_programs(el, app):
+def _starts_programs(el, app, lists):
     """What you write into the Start menu or into the address of a folder can start any program. "Shut down" is in the
-    Start menu too. A field to search in shows its name inside, and an address does not."""
+    Start menu too. But the new name of a file, which is in the list of the files, starts nothing, and neither does a
+    field to search in: that one shows its name inside."""
     if app == apps.START:
         return el.role in (*FIELDS, "menuitem")
-    return el.role in FIELDS and not any(part.kind == "Text" for part in el.ref.parts)
+    return el.role in FIELDS and el.home not in lists - {0} and not any(part.kind == "Text" for part in el.ref.parts)
 
 
-def _is_waking_up(root):
-    """Is there a page that says nothing yet?"""
+def _is_waking_up(root, frame=False):
+    """Is there a page that says nothing yet? Or only the `frame` that Windows draws around an app of the Store?"""
+    if frame:
+        return not any(part.parts for part in root.parts if part.id != "TitleBar")
     queue, seen, drawn = [root], 0, False
     while seen < len(queue) and seen < MAX_NODES:
         node, seen = queue[seen], seen + 1
@@ -135,9 +144,15 @@ def _is_waking_up(root):
 def fill(screen, roots, large=False, scale=1.0):
     """Put on the map what is in these nodes. `large`: the window fills the screen. `scale`: how much bigger than
     usual this screen shows everything."""
-    walk = _Walk(screen, large, scale)
+    walk, menus = _Walk(screen, large, scale), []
     for root, around in roots:
+        before = len(screen.elements)
         walk.through(root, around)
+        names = {(e.role, e.label) for e in screen.elements[before:]}
+        if around.above and names and any(names <= others for others in menus):
+            del screen.elements[before:]  # Windows 11 draws the menu of a right click twice, one above the other
+        elif around.above:
+            menus.append(names)
     walk.tidy()
 
 
@@ -162,18 +177,23 @@ class _Walk:
             item, name = self._add(node, box, around)
             if node.kind in WHOLE or node.kind == "MenuItem" and node.opened != uia.UNFOLDED:
                 continue
+            if node.kind == "ComboBox" and node.opened != uia.UNFOLDED and not _field_of(node):
+                continue  # what is chosen in it is its value
             if node.kind == "Document" and self._writes(node, around):
                 continue
             inner = self._inner(node, box, around, item, name)
             parts = node.parts
             if node.kind == "SplitButton":  # its text is its label, and beside that there may be an arrow
-                parts = [part for part in parts if part.kind in ("Button", "MenuItem")]
+                files = node.toolkit == "DirectUI"  # the head of a list of files, where the arrow has no name
+                parts = [part for part in parts if part.kind in ("Button", "MenuItem") and not files]
             queue.extend((part, inner) for part in parts)
 
     def _inner(self, node, box, around, item, name):
         page = is_page(node)
         frame = box if box and ("Scroll" in node.can or page) else around.frame
-        inner = replace(around, frame=frame, in_item=item or around.in_item)
+        inner = replace(around, frame=frame, in_item=item or around.in_item, called="")
+        if node.kind == "ComboBox":
+            inner.called = clean(node.name, 80)
         if page:
             inner.web, inner.in_item = True, False
         if node.kind in ROWS:
@@ -199,7 +219,7 @@ class _Walk:
         if role is None or not box or not node.enabled:
             return False, ""
         label = "" if around.web or role != "button" else self._of_the_window(node)
-        label = label or name_of(node, role)
+        label = label or name_of(node, role) or (around.called if role in FIELDS else "")
         if not label and role in ("row", "item", "menuitem", "menu") or (role, label, box) in self.known:
             return False, label
         if len(screen.elements) >= MAX_ELEMENTS:
@@ -216,7 +236,8 @@ class _Walk:
             el.limits = (node.low, node.high) if node.low < node.high else None
             el.told = clean(node.value, 60) if not re.fullmatch(r"[\d.,\s]*", node.value) else ""
         screen.elements.append(el)
-        if role == "button" and not around.web and screen.bounds and box[1] - screen.bounds[1] <= NEAR * self.scale:
+        high = screen.bounds and box[1] - screen.bounds[1] <= NEAR * self.scale
+        if role == "button" and high and not around.web and not around.above:
             self.at_the_top.append(el)
         return role == "item" or node.toolkit in WEB and "Invoke" in node.can, label
 
@@ -236,8 +257,8 @@ class _Walk:
             return "checkbox" if "Toggle" in can and "Invoke" not in can else "button"
         if kind in ROWS:
             return "row" if can & {"Invoke", "SelectionItem", "ExpandCollapse", "Toggle"} else None
-        if kind == "ComboBox":
-            return "combobox" if "Value" in can and not node.fixed else "popup"
+        if kind == "ComboBox":  # the field in it is what you write in
+            return None if _field_of(node) else "combobox" if "Value" in can and not node.fixed else "popup"
         if kind == "Document":
             return "textarea" if self._writes(node, around) else None
         if kind in ("Edit", "Spinner"):
@@ -247,15 +268,16 @@ class _Walk:
                 return "searchfield"
             return "textarea" if self._has_lines(node) else "textfield"
         if kind in MAYBE and "Invoke" in can and not around.in_item and (around.web or node.toolkit != "Gecko"):
-            return "item"
+            return None if _is_label(node) else "item"
         return ROLES.get(kind)
 
     def _has_lines(self, node):
-        if node.toolkit in WEB:
+        if node.toolkit == "Chrome":
             return "multiline=true" in node.more
         if node.window and node.toolkit in ("Win32", "WinForm"):
             return api.has_lines(node.window)
-        return "\n" in uia.flat(node.value) or node.box[3] > A_LINE * self.scale
+        lines = {part.box[1] for part in node.parts if part.kind == "Text"}  # Firefox does not say it
+        return "\n" in uia.flat(node.value) or len(lines) > 1 or node.box[3] > A_LINE * self.scale
 
     def _of_the_window(self, node):
         """The buttons that every window has. Windows gives them a name for programs, which is no word of yours."""
@@ -265,13 +287,19 @@ class _Walk:
     def _name_the_corner(self):
         """A browser draws these buttons itself, without that name. They stand side by side in the top right corner,
         and one alone may be anything."""
-        x, y, w, _ = self.screen.bounds or (0, 0, 0, 0)
-        found, edge, gap = [], x + w, NEAR * self.scale
-        while beside := [e for e in self.at_the_top if -2 <= edge - e.rect[0] - e.rect[2] <= gap and e not in found]:
-            found.append(beside[0])
+        named = any(e.label in OF_THE_WINDOW.values() for e in self.at_the_top)
+        x, _, w, _ = self.screen.bounds or (0, 0, 0, 0)
+        there, found, edge, gap = [e for e in self.at_the_top if not (named and e.label)], [], x + w, NEAR * self.scale
+        while beside := [e for e in there if -2 <= edge - e.rect[0] - e.rect[2] <= gap and e.id not in found]:
             edge, gap = beside[0].rect[0], 2
+            found.append(beside[0].id)
+        found = [next(e for e in there if e.id == id) for id in found]
         found = [e for e in found if all(abs(a - b) <= 2 for a, b in zip(e.rect[1:], found[0].rect[1:], strict=True))]
-        if len(found) < 2 or any(e.label in OF_THE_WINDOW.values() for e in self.at_the_top):
+        if len(found) < 2:
+            return
+        if named:  # Firefox draws them once more
+            gone = {e.id for e in found}
+            self.screen.elements[:] = [e for e in self.screen.elements if e.id not in gone]
             return
         for e, id in zip(found, IN_THE_CORNER, strict=False):
             e.label = self._of_the_window(uia.Node(id=id))
@@ -297,10 +325,25 @@ class _Walk:
         """What can only be known at the end. Many texts say again what a field or a line of a list is called."""
         self._name_the_corner()
         screen = self.screen
+        for number_, e in enumerate(screen.elements, 1):
+            e.id = number_
         names = {e.label for e in screen.elements}
         texts = [text for text in dict.fromkeys(screen.texts) if not {text, text.strip(" :*")} & names]
         screen.texts = [text for text in texts if text not in self.rows[text]]
         screen.spots = {text: screen.spots[text] for text in screen.texts if text in screen.spots}
+
+
+def _is_label(node):
+    """Is it only the words beside a field or a box? Firefox lets you press those too."""
+    label = name_of(node, "item")
+    return any(
+        part.kind in LABELLED and part.name.strip() and label.startswith(part.name.strip()) for part in node.parts
+    )
+
+
+def _field_of(node):
+    """The place to write in a box with a list, such as the one for the font."""
+    return next((part for part in node.parts if part.kind == "Edit" and uia.can_write(part)), None)
 
 
 def is_page(node):

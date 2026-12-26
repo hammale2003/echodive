@@ -1,5 +1,7 @@
 """The hands of Echodive in real programs of Windows. One part for each machine, and everything is printed."""
 
+import faulthandler
+import json
 import os
 import re
 import subprocess
@@ -27,6 +29,15 @@ def good(ok, what, more=""):
     if not ok:
         BAD.append(what)
     return ok
+
+
+def tree(node, deep=0, most=9):
+    """All that Windows says about it, one line for each thing."""
+    can = ",".join(sorted(node.can))
+    print(f"{'  ' * deep}{node.kind} {node.name[:60]!r} {node.box} id={node.id[:40]!r} {node.toolkit} aria={node.aria!r} "
+          f"value={node.value[:60]!r} fixed={node.fixed} more={node.more[:90]!r} {can}")
+    for inner in node.parts if deep < most else ():
+        tree(inner, deep + 1, most)
 
 
 def part(name):
@@ -105,6 +116,21 @@ def no_first_start():
             time.sleep(1)
             subprocess.Popen(["explorer.exe"])
             time.sleep(6)
+        in_the_start = lambda: (a := api.front()) and apps.own_name(a) == apps.START  # noqa: E731
+        print("first start: the Start menu came by itself:", bool(until(in_the_start, 8)))
+        for _ in range(3):
+            if in_the_start():
+                api.press([(0x1B, False)])
+                time.sleep(0.7)
+        windows("after the first start")
+
+
+def policy(where, **values):
+    """Settings of this test machine, so that a browser begins without its questions."""
+    for name, value in values.items():
+        kind = "REG_SZ" if isinstance(value, str) else "REG_DWORD"
+        subprocess.run(["reg", "add", rf"HKLM\SOFTWARE\Policies\{where}", "/v", name, "/t", kind, "/d", str(value), "/f"],
+                       capture_output=True)  # fmt: skip
 
 
 ALL = "Bonjour, ça marche : é à ç € 123\nZweite Zeile, 你好 😀 fin"
@@ -197,6 +223,10 @@ def browser(exe, *flags):
     time.sleep(1.5)
     screen = see("the page a moment later")
     shot("page")
+    for field in [e for e in screen.elements if e.label in ("Body", "Message", "Chat", "Name")]:
+        print("--- its tree:")
+        tree(field.ref, 1)
+        print("    text:", repr(uia.text(field.ref)))
     good(screen.browser, "it is a browser")
     good("page.html" in screen.page, "the address of the page", screen.page)
     log = lambda: next((t for t in hands.look().texts), "")  # noqa: E731
@@ -417,6 +447,8 @@ def settings():
     windows("with the settings")
     shot("settings")
     good(screen.app == "Settings", "their name", screen.app)
+    print("--- the tree of this page")
+    tree(uia.window(screen.window.id), 1, 14)
     tries("open another page", hands.open, "ms-settings:display")
     time.sleep(1.5)
     screen = see("the display")
@@ -565,20 +597,86 @@ def bar():
 def edge():
     root = os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")
     exe = next(p for p in (rf"{root}\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p))
-    browser(exe, "--no-first-run", f"--user-data-dir={os.path.abspath('edge-profile')}")
+    policy(r"Microsoft\Edge", HideFirstRunExperience=1)
+    browser(exe)
 
 
 def firefox():
-    profile = Path("firefox-profile")
-    profile.mkdir(exist_ok=True)
-    prefs = {"browser.aboutwelcome.enabled": False, "browser.startup.homepage_override.mstone": "ignore",
-             "datareporting.policy.dataSubmissionEnabled": False, "termsofuse.bypassNotification": True,
-             "browser.preonboarding.enabled": False, "browser.shell.checkDefaultBrowser": False}  # fmt: skip
-    (profile / "user.js").write_text("\n".join(f'user_pref("{k}", {str(v).lower() if isinstance(v, bool) else repr(v)});' for k, v in prefs.items()).replace("'", '"'))
-    browser(r"C:\Program Files\Mozilla Firefox\firefox.exe", "-no-remote", "-profile", str(profile.resolve()))
+    policy(r"Mozilla\Firefox", SkipTermsOfUse=1, DontCheckDefaultBrowser=1, DisableTelemetry=1, OverrideFirstRunPage="")
+    policy(r"Mozilla\Firefox\UserMessaging", SkipOnboarding=1)
+    browser(r"C:\Program Files\Mozilla Firefox\firefox.exe")
+
+
+def quiet():
+    """Only take away the questions of a new Windows, for what comes after this."""
+
+
+SAYS = """#!/usr/bin/env node
+console.log(JSON.stringify(process.argv.slice(2)))
+"""
+
+
+def claude():
+    """Claude Code as npm installs it, on a machine where nobody signed in to it."""
+    from echodive import brains
+    from echodive.brains import command
+
+    part("a small tool of npm gets every word")
+    tool = Path("says-tool")
+    tool.mkdir(exist_ok=True)
+    (tool / "says.js").write_text(SAYS, encoding="utf-8")
+    (tool / "package.json").write_text(json.dumps({"name": "says-tool", "version": "1.0.0", "bin": {"says-tool": "says.js"}}))
+    print(subprocess.run("npm install -g ./says-tool", shell=True, capture_output=True, text=True).stdout[-300:])
+    words = ["-p", 'two\nlines, a "quote", 50% & more | less > file ^ !x! é 你好\n\nend', "--flag", ""]
+    run = command.full(["says-tool", *words])
+    print(run[:2])
+    got = subprocess.run(run, capture_output=True, text=True, encoding="utf-8").stdout
+    good(json.loads(got or "[]") == words, "it got all of it", got)
+    part("Claude Code")
+    print(subprocess.run("npm install -g @anthropic-ai/claude-code", shell=True, capture_output=True, text=True).stdout[-300:])
+    print(command.full(["claude", "--version"]))
+    print(subprocess.run(command.full(["claude", "--version"]), capture_output=True, text=True).stdout)
+    cfg = defaults()
+    brain = brains.make(cfg, "claude")
+    start = time.monotonic()
+    try:
+        print("".join(brain.think("You answer with one word.\nNothing else.", "Say hello.")))
+        good(False, "it says that nobody signed in")
+    except brains.BrainError as e:
+        good("claude auth login" in str(e), f"it says that nobody signed in ({time.monotonic() - start:.1f} s)", str(e))
+
+
+def bat():
+    """A double click on the file that starts it, as a person would do it."""
+    part("Start Echodive.bat")
+    file = Path("Start Echodive.bat").resolve()
+    os.startfile(file)
+    mine = lambda: [a for a in api.windows() if a.title == "Echodive" and a.kind.startswith("Tk")]  # noqa: E731
+    start = time.monotonic()
+    good(until(mine, 240), f"the bar is there ({time.monotonic() - start:.1f} s)")
+    windows("with the bar")
+    time.sleep(6)
+    shot("bat")
+    if there := mine():
+        x, y, w, h = there[0].box
+        print("the bar:", there[0].box)
+        api.move(x + 120, y + h - 45)
+        time.sleep(0.1)
+        for event in api.LEFT:
+            api.mouse(event)
+            time.sleep(0.05)
+        time.sleep(0.4)
+        good(api.user32.GetForegroundWindow() == there[0].id, "a click in it takes the keys")
+        api.write("open Notepad")
+        time.sleep(0.3)
+        api.press([(0x0D, False)])
+        time.sleep(4)
+        shot("bat-order")
+        windows("after an order")
 
 
 if __name__ == "__main__":
+    faulthandler.dump_traceback_later(280, exit=True, file=sys.stdout)
     uia.start()
     windows("at the start")
     no_first_start()

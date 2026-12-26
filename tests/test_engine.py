@@ -170,6 +170,7 @@ def test_a_short_moment_is_nothing(mac, monkeypatch):
 
 @pytest.mark.parametrize("percent, state, short", [(30, 2, False), (11, 1, False), (9, 1, True), (30, 4, True)])
 def test_when_memory_is_short(monkeypatch, percent, state, short):
+    monkeypatch.setattr(engine, "_from_windows", lambda: (0, 0))
     numbers = {"kern.memorystatus_level": percent, "kern.memorystatus_vm_pressure_level": state}
     monkeypatch.setattr(engine, "_from_macos", numbers.get)
     assert engine.is_short() == short
