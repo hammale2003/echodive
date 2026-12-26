@@ -86,6 +86,44 @@ def test_some_words_of_a_text_are_corrected_and_the_rest_stays(hands, note, old,
     assert note["AXValue"] == text
 
 
+def put_the_cursor(note, behind):
+    note["AXSelectedTextRange"] = AXValueRef(4, (len(units(note["AXValue"].partition(behind)[0] + behind)) // 2, 0))
+
+
+@pytest.mark.parametrize(
+    "before, writes_behind, changes, after",
+    [
+        ("see you at 8 in Rome", "Rome", [("at 8", "at 9")], "see you at 9 in Rome\nAnn"),
+        ("see you at 8 in Rome", None, [("at 8", "at 9")], "see you at 9 in Rome\nAnn"),  # nobody was in it yet
+        ("🙂 at 8 in Rome\n\n--\nSara", "Rome", [("at 8", "at 10")], "🙂 at 10 in Rome\nAnn\n\n--\nSara"),
+        ("at 8 in Rome\n--\nSara", "Rome", [("at 8 ", ""), ("Rome", "Pisa")], "in Pisa\nAnn\n--\nSara"),
+        ("at 8 in Rome\n--\nSara", "Rome", [("Sara", "Sara B.")], "at 8 in Rome\nAnn\n--\nSara B."),
+        ("see you at 8", "see", [("", "Bye")], "Bye\nAnn"),  # all of it
+    ],
+)
+def test_a_correction_does_not_move_the_place_where_you_write(hands, note, before, writes_behind, changes, after):  # noqa: F811
+    note["AXValue"] = before
+    if writes_behind:
+        put_the_cursor(note, writes_behind)
+    else:
+        note["AXFocused"] = False
+    screen, field = on_the_map(hands, "Note")
+    for old, new in changes:
+        hands.replace(screen, field, old, new)
+    hands.type(screen, field, "\nAnn")
+    assert note["AXValue"] == after
+
+
+def test_after_a_correction_your_own_cursor_counts(hands, note):  # noqa: F811
+    note["AXValue"] = "see you at 8 in Rome"
+    screen, field = on_the_map(hands, "Note")
+    hands.replace(screen, field, "at 8", "at 9")
+    put_the_cursor(note, "see you")
+    hands.type(screen, field, " all")
+    hands.type(screen, field, " there")  # and it goes on behind that
+    assert note["AXValue"] == "see you all there at 9 in Rome"
+
+
 def test_an_app_that_counts_new_lines_in_its_own_way(hands, note):  # noqa: F811
     """What is marked tells how far off it is, and the next try is right."""
     note["AXValue"], note.counts = MAIL, lambda start: start - 3 if start > 20 else start

@@ -62,6 +62,14 @@ def knows_its_marks(el):
     return isinstance(get(el, "AXSelectedTextRange"), AS.AXValueRef)
 
 
+def cursor(el):
+    """(start, length) of what is marked, with length 0 for a cursor. None when the app does not say."""
+    if not knows_its_marks(el):
+        return None
+    ok, where = AS.AXValueGetValue(get(el, "AXSelectedTextRange"), AS.kAXValueTypeCFRange, None)
+    return tuple(where) if ok else None
+
+
 def mark_between(el, start, length):
     """The same in a page, which has marks of its own. Some browsers count them from the beginning of the field, and
     others from the beginning of the page."""

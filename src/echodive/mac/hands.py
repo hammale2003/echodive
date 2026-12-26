@@ -42,6 +42,7 @@ class MacHands:
         self.before = None  # signs of the window just before the last press
         self.stopping = threading.Event()  # that of the move under way
         self.clicked, self.marked = None, False  # what we clicked last, and is all the text in a field marked
+        self.corrected = None  # the field of the last correction, where that left the cursor, and where you write in it
         self.leaving = set()  # the programs that quit last and were not finished yet
 
     # eyes
@@ -195,7 +196,7 @@ class MacHands:
             named = (e for e in screen.elements if e.role in ("link", "button") and e.label == el.label)
             el = next((e for e in named if inside(e.rect, el.rect)), el)
         box = self._point_at(el)
-        self.marked, self.clicked = False, el.ref
+        self.marked, self.clicked, self.corrected = False, el.ref, None
         action = {"click": "AXPress", "right": "AXShowMenu"}.get(how)
         self.before = self.signs()
         if el.ref is not None and action and (pressed := ax.press(el.ref, action)):
@@ -344,24 +345,43 @@ class MacHands:
         cursor is already, so nothing is clicked."""
         there = self._go_in(screen, el)
         marked, kept = there and self.marked, there and self.clicked != el.ref  # you put the cursor there, not we
+        if kept and self._left_by_a_correction(el):
+            kept = self.corrected[2] is not None and ax.mark(el.ref, self.corrected[2], 0)
         if el.role != "place" and not marked:
             text = self._place(screen, el, text, kept, top)
         self._write(screen, el, text)
 
     def replace(self, screen, el, old, new):
-        """Correct some words of a text, or all of it. What stays is not touched, so it keeps its form and its links."""
-        self._go_in(screen, el)
+        """Correct some words of a text, or all of it. What stays is not touched, so it keeps its form and its links.
+        The place where you write stays the same, so what is added next does not land behind the corrected words."""
+        writes = self._writes_at(el) if self._go_in(screen, el) else None
         there = ax.all_text(el.ref) if el.ref is not None else ""
         start, length = only_place(there, old) if old else (0, len(there))
         if there and not self._mark(el.ref, there, start, length):
             if old:
                 raise RuntimeError(CANNOT_MARK)
             self.press(screen, "cmd+a")
+        at = ax.cursor(el.ref) if old else (0, ax.size(there))
         if new:
             self._write(screen, el, new)
         elif there:
             self.press(screen, "delete")
         self.marked, self.clicked = False, None
+        behind = at and at[0] + ax.size(new)
+        if at and writes is not None and writes > at[0]:
+            writes = max(behind, writes + ax.size(new) - at[1])
+        self.corrected = el.ref, at and (behind, 0), writes
+
+    def _left_by_a_correction(self, el):
+        """Is the cursor still where the last correction left it? Else you put it somewhere since."""
+        return self.corrected is not None and self.corrected[:2] == (el.ref, ax.cursor(el.ref))
+
+    def _writes_at(self, el):
+        """The place where the text goes on, or None for its end."""
+        if self._left_by_a_correction(el):
+            return self.corrected[2]
+        at = ax.cursor(el.ref) if self.clicked != el.ref else None
+        return at and sum(at)
 
     @staticmethod
     def _mark(el, text, start, length):
@@ -398,7 +418,7 @@ class MacHands:
         return there
 
     def _write(self, screen, el, text):
-        self.marked, self.clicked = False, None
+        self.marked, self.clicked, self.corrected = False, None, None
         lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
         for n, line in enumerate(lines):
             if n:
@@ -453,7 +473,7 @@ class MacHands:
 
     def press(self, screen, combo):
         code, flags = self.keyboard.find(combo)
-        self.marked, self.clicked = combo == "cmd+a", None
+        self.marked, self.clicked, self.corrected = combo == "cmd+a", None, None
         self._bring_front(screen)
         for down in (True, False):
             self._post(Q.CGEventCreateKeyboardEvent(None, code, down), flags)
