@@ -44,11 +44,15 @@ again to see what happened. It works without internet too: nothing leaves your M
 
 You need macOS 14 or later, and Python 3.11 or later (or [uv](https://docs.astral.sh/uv/)).
 
-**1. Install it, in this folder**
+**1. Download it and install it**
 
 ```bash
+git clone https://github.com/hammale2003/echodive.git
+cd echodive
 bash install.sh voice
 ```
+
+Run the next commands in this folder too.
 
 **2. Test every part on your Mac**
 
@@ -92,6 +96,8 @@ you can also double-click `Start Echodive.command`.
 <br>
 
 ```bash
+git clone https://github.com/hammale2003/echodive.git
+cd echodive
 bash install.sh
 .venv/bin/echodive demo
 ```
