@@ -34,7 +34,7 @@ IN_THE_CORNER = ("Close", "Maximize", "Minimize")  # of a window that draws thes
 MAX_ELEMENTS, MAX_TEXTS, MAX_NODES, MAX_SECONDS = 160, 60, 2500, 1.2
 MOST_READ, READ_SECONDS = 12000, 2.0  # characters of a page that is read as a whole, and how long that may take
 LABELLED = ("Edit", "Spinner", "ComboBox", "CheckBox", "RadioButton", "Slider")  # what has its name beside it
-WAKES_UP = 1.0  # seconds that a browser may need to describe its page, the first time that somebody asks
+WAKES_UP = 3.0  # seconds that a browser may need to describe its page, the first time that somebody asks
 SHOWS_ITS_NAME = 4.0  # and that an app of the Store may only show its name when it starts
 OPENS = 0.3  # and that a menu may be empty
 NEAR = 12  # pixels, from the edge of a window to its close button
@@ -93,12 +93,8 @@ class Sonar:
     def _read(self, window, menu=False):
         """All that can be seen in it. A browser only describes its page when somebody asks, and then needs a moment.
         A `menu` above it has no page, so there only the first entry is waited for."""
-        frame = window.kind == api.FRAME
-        root, end = uia.window(window.id), time.monotonic() + (SHOWS_ITS_NAME if frame else OPENS if menu else WAKES_UP)
-        while root and window.id not in self.woken and time.monotonic() < end:
-            ready = root.parts if menu else not _is_waking_up(root, frame)
-            if ready:
-                break
+        root, start = uia.window(window.id), time.monotonic()
+        while root and window.id not in self.woken and time.monotonic() - start < _may_take(root, window, menu):
             time.sleep(0.1)
             root = uia.window(window.id) or root
         self.woken.add(window.id)
@@ -106,12 +102,19 @@ class Sonar:
 
     def read(self, screen):
         """All the text of the window, also what is scrolled away: a long mail, a page, a document."""
-        root = uia.window(screen.window.id, everything=True) if screen.window else None
-        ahead, seen, parts, end = [root] if root else [], 0, [], time.monotonic() + READ_SECONDS
+        root = uia.window(screen.window.id) if screen.window else None
+        page = _page_of(root) if root else None
+        if root and not (page and page.toolkit == "Chrome" and uia.text(page, 9)):  # that gives all of it at once
+            root = uia.window(screen.window.id, everything=True) or root
+        ahead, seen, parts, end = [(root, False)] if root else [], 0, [], time.monotonic() + READ_SECONDS
         while ahead and seen < MAX_NODES and sum(map(len, parts)) < MOST_READ and time.monotonic() < end:
-            node, seen = ahead.pop(), seen + 1
+            (node, on_a_page), seen = ahead.pop(), seen + 1
             if node.secret or node.kind in SKIPPED or node.kind == "TitleBar":
                 continue
+            if is_page(node):
+                if node.hidden and not on_a_page:
+                    continue  # Firefox also tells what is in your other tabs
+                on_a_page = True
             if node.kind in ROWS and node.toolkit == "DirectUI":  # a file, with its date and its size
                 text, whole = " | ".join(clean(part.value, 120) for part in node.parts if part.kind == "Edit"), True
             else:  # Firefox gives a page without its new lines, so there it is read piece by piece
@@ -120,7 +123,7 @@ class Sonar:
             if text.strip():
                 parts.append(text.strip())
             if not (whole and text.strip()):
-                ahead.extend(reversed(node.parts))
+                ahead.extend((part, on_a_page) for part in reversed(node.parts))
         return re.sub(r"[ \t]*\n\s*\n\s*", "\n\n", "\n".join(parts))[:MOST_READ]
 
 
@@ -138,18 +141,29 @@ def _starts_programs(el, app, lists):
     return el.role in FIELDS and el.home not in lists - {0} and not any(part.kind == "Text" for part in el.ref.parts)
 
 
-def _is_waking_up(root, frame=False):
-    """Is there a page that says nothing yet? Or only the `frame` that Windows draws around an app of the Store?"""
-    if frame:
-        return not any(part.parts for part in root.parts if part.id != "TitleBar")
-    queue, seen, drawn = [root], 0, False
+def _may_take(root, window, menu=False):
+    """For how many seconds it may still say nothing. 0 when it says what is in it."""
+    if menu:
+        return 0 if root.parts else OPENS
+    if window.kind == api.FRAME:  # Windows draws that around an app of the Store, which comes a moment later
+        return 0 if any(part.parts for part in root.parts if part.id != "TitleBar") else SHOWS_ITS_NAME
+    page = _page_of(root)
+    nothing_yet = not page.parts if page else api.has_a_page(window.id)
+    return WAKES_UP if nothing_yet else 0
+
+
+def _all_in(root):
+    """It and all that it holds, the outer things first."""
+    queue, seen = [root], 0
     while seen < len(queue) and seen < MAX_NODES:
-        node, seen = queue[seen], seen + 1
-        if node.toolkit in WEB and node.kind == "Document":
-            return not node.parts
-        drawn = drawn or node.toolkit in WEB
-        queue.extend(node.parts)
-    return drawn
+        yield queue[seen]
+        queue.extend(queue[seen].parts)
+        seen += 1
+
+
+def _page_of(root):
+    """The page that a window shows, or None."""
+    return next((node for node in _all_in(root) if node.toolkit in WEB and node.kind == "Document"), None)
 
 
 def fill(screen, roots, large=False, scale=1.0):

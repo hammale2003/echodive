@@ -19,7 +19,7 @@ ASKED = {
     "fixed": "ValueIsReadOnly", "toggled": "ToggleToggleState", "chosen": "SelectionItemIsSelected",
     "opened": "ExpandCollapseExpandCollapseState", "at": "RangeValueValue", "low": "RangeValueMinimum",
     "high": "RangeValueMaximum", "keys": "AcceleratorKey", "letter": "AccessKey", "aria": "AriaRole",
-    "more": "AriaProperties", "window": "NativeWindowHandle",
+    "more": "AriaProperties", "window": "NativeWindowHandle", "hidden": "IsOffscreen",
 }  # fmt: skip
 CAN = ("Invoke", "Toggle", "SelectionItem", "ExpandCollapse", "Value", "Text", "RangeValue", "Scroll", "ScrollItem")
 FOLDED, UNFOLDED, IN_PART, LEAF = range(4)  # what `opened` says. A leaf cannot be opened
@@ -33,9 +33,11 @@ AWAY = 8.0  # seconds that an app may not answer at all, as Firefox does in the 
 ENOUGH = 4  # answers after that, when each of them is different, because the page moves
 OLD = ("Win32", "WinForm")  # each field is a window of its own there
 LONGEST = 20000  # characters of a text that is read
+MOST_PARTS = 2500  # that one thing may have. A long page has many more, and to look at all of them takes seconds
 READ_ONLY = 40015  # the number that Windows has for "nobody can write in this text"
 A_DEFAULT = 0x100  # and for the button that Enter presses
 NOT_THIS_WAY = -1.0  # what Windows calls a direction in which nothing is scrolled
+MOVES = 3.0  # seconds that a page may need until it says that it was scrolled. Edge says it a moment later
 
 
 @dataclass(eq=False)
@@ -65,6 +67,7 @@ class Node:
     aria: str = ""
     more: str = ""
     window: int = 0
+    hidden: bool = False  # scrolled away, or in another tab
     can: frozenset = frozenset()
     inside: list | None = field(default=None, repr=False)
     live: object = field(default=None, repr=False)
@@ -180,7 +183,7 @@ def _parts(el):
     found = []
     with contextlib.suppress(*_com().errors):
         parts = el.GetCachedChildren()
-        for n in range(parts.Length if parts else 0):
+        for n in range(min(parts.Length, MOST_PARTS) if parts else 0):
             if part := _node(parts.GetElement(n)):
                 found.append(part)
     return found
@@ -191,19 +194,24 @@ def window(id, everything=False):
     com = _com()
     wanted, missed = com.all if everything else com.seen, 0
     end, sizes = time.monotonic() + AWAY, None
-    while missed < 2 and time.monotonic() < end:  # an app that is just starting may miss the first question
+    while missed < 2:  # an app that is just starting may miss the first question
         try:
             root = _node(com.asks.ElementFromHandleBuildCache(id, wanted))
         except com.errors as e:
-            if getattr(e, "hresult", 0) == TOO_LATE:
-                sizes = sizes or []
-            else:
+            if getattr(e, "hresult", 0) != TOO_LATE:
                 missed += 1
+            elif everything:  # it is too much for this PC, and will be the next time too
+                return window(id)
+            elif time.monotonic() >= end:
+                break
+            else:
+                sizes = sizes or []
             continue
         if sizes is None:
             return root
         sizes.append(_size(root))  # one that was away for a while may first leave out a part. So it is asked twice,
-        if sizes[-2:-1] == sizes[-1:] or len(sizes) == ENOUGH:  # and more often when the answers are not alike
+        alike = sizes[-2:-1] == sizes[-1:]  # and more often when the answers are not alike
+        if alike or len(sizes) == ENOUGH or time.monotonic() >= end:
             return root
         time.sleep(0.1)
     with contextlib.suppress(*com.errors):
@@ -346,8 +354,13 @@ def scroll(node, part):
     if not 0 < seen < 100:
         return False
     before = way.CurrentVerticalScrollPercent
-    way.SetScrollPercent(NOT_THIS_WAY, min(max(before + part * seen / (100 - seen) * 100, 0), 100))
-    return way.CurrentVerticalScrollPercent != before
+    wanted, end = min(max(before + part * seen / (100 - seen) * 100, 0), 100), time.monotonic() + MOVES
+    if abs(wanted - before) < 0.01:  # it is at its end
+        return False
+    way.SetScrollPercent(NOT_THIS_WAY, wanted)
+    while (moved := way.CurrentVerticalScrollPercent != before) is False and time.monotonic() < end:
+        time.sleep(0.01)
+    return moved
 
 
 # texts

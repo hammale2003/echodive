@@ -26,6 +26,7 @@ NO_WINDOW = 1.5  # seconds before another window that came to the front is taken
 CHANGES, AFTER_A_CHANGE = 0.4, 0.06  # how long to wait for a window to answer a press, and then to draw it
 SLIDES, STEPS = 0.7, 40  # seconds that a slider may need to say its new value, and the most small steps to it
 SCROLLS, A_NOTCH = 0.7, 100  # the part of a list that goes by in one scroll, and pixels for one step of the wheel
+DEEP = 40  # things inside each other, from a word on a page to what scrolls it
 AT_ONCE = 16  # letters that are typed together
 MOST_MARKED = 2000  # characters of the words that you marked
 SILENCE = 60  # seconds without an answer to a question. That is a no
@@ -406,12 +407,12 @@ class WinHands:
         middle, sign = (x + w / 2, y + h / 2), 1 if way == "down" else -1
         with self._aside():
             part = el.ref if el and el.ref is not None else uia.thing_at(*middle)
-        for _ in range(12):
-            if part is None or uia.scroll(part, sign * SCROLLS):
+        for _ in range(DEEP):
+            if part is None:
                 break
+            if uia.scroll(part, sign * SCROLLS):
+                return
             part = uia.holder(part)
-        if part is not None:
-            return
         self.wait_for_owner(self.stopping)
         with self._aside():
             api.move(*middle)

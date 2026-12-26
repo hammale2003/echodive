@@ -63,6 +63,7 @@ class _Dll:
 
 user32 = _Dll(
     "user32",
+    EnumChildWindows=(w.BOOL, w.HWND, ENUM, w.LPARAM),
     EnumWindows=(w.BOOL, ENUM, w.LPARAM),
     FindWindowExW=(w.HWND, w.HWND, w.HWND, w.LPCWSTR, w.LPCWSTR),
     GetAncestor=(w.HWND, w.HWND, w.UINT),
@@ -106,6 +107,7 @@ kernel32 = _Dll(
     CreateToolhelp32Snapshot=(w.HANDLE, w.DWORD, w.DWORD),
     GetApplicationUserModelId=(w.LONG, w.HANDLE, POINTER(w.UINT), w.LPWSTR),
     GetConsoleWindow=(w.HWND,),
+    GetProcessTimes=(w.BOOL, w.HANDLE, *[POINTER(ctypes.c_uint64)] * 4),
     GetTickCount=(w.DWORD,),
     OpenProcess=(w.HANDLE, w.DWORD, w.BOOL, w.DWORD),
     Process32FirstW=(w.BOOL, w.HANDLE, POINTER(_Program)),
@@ -133,6 +135,7 @@ version = _Dll(
 
 FRAME, INSIDE = "ApplicationFrameWindow", "Windows.UI.Core.CoreWindow"  # an app of the Store, and what it draws in it
 DESKTOP = ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd")  # the desktop and the taskbar
+PAGES = ("Chrome_RenderWidgetHostHWND", "MozillaWindowClass")  # where a page is shown, or what an app makes of one
 UNSEEN = (*DESKTOP, "DummyDWMListenerWindow", "EdgeUiInputTopWndClass", "PseudoConsoleWindow", "WindowsDashboard",
           "tooltips_class32", "TaskListThumbnailWnd", "ForegroundStaging")  # fmt: skip
 ON_TOP, ASIDE = 0x8, 0x80 | 0x8000000 | 0x20  # styles: above all others, and a tool, a list or a drawing on the screen
@@ -281,6 +284,20 @@ def windows_of(pids):
     return {window.id for window in windows() if window.pid in pids and min(window.box[2:]) > AN_ICON}
 
 
+def has_a_page(window):
+    """Does it show a page? Also when nobody says yet what is on it."""
+    kinds = [kind_of(window)]
+
+    @ENUM
+    def one(part, _):
+        if user32.IsWindowVisible(part):
+            kinds.append(kind_of(part))
+        return True
+
+    user32.EnumChildWindows(window, one, 0)
+    return any(kind in PAGES for kind in kinds)
+
+
 def is_there(window):
     return bool(user32.IsWindow(window))
 
@@ -410,8 +427,8 @@ def press(codes):
         _ours["escape"] = time.monotonic()
     if len(codes) == 1:
         return send(*down, *up)
-    send(*down)
     try:
+        send(*down)
         time.sleep(HELD)
     finally:
         send(*up)
@@ -501,6 +518,15 @@ def store_id(pid):
     return name.value if code == 0 else ""
 
 
+def _began(pid):
+    """When a program was started, or 0 when we may not ask."""
+    program, began, other = kernel32.OpenProcess(MAY_ASK, False, pid), ctypes.c_uint64(), ctypes.c_uint64()
+    if program:
+        kernel32.GetProcessTimes(program, byref(began), byref(other), byref(other), byref(other))
+        kernel32.CloseHandle(program)
+    return began.value
+
+
 @functools.lru_cache(maxsize=1)
 def we_run_in():
     """The programs that Echodive was started from, such as the Terminal. They cannot end without ending it too."""
@@ -514,7 +540,10 @@ def we_run_in():
     above, pid = set(), os.getpid()
     while pid in parents and pid not in above and names[pid] != "explorer.exe":  # that one shows the desktop
         above.add(pid)
-        pid = parents[pid]
+        started_by = parents[pid]
+        if _began(started_by) > _began(pid):
+            break  # that one has ended, and a younger program has its number now
+        pid = started_by
     if console := kernel32.GetConsoleWindow():
         above.add(owner_of(user32.GetAncestor(console, 3) or console))  # a tab belongs to the window of the Terminal
     return above

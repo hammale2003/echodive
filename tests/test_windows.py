@@ -311,18 +311,20 @@ class Late(Broken):
     (("late", "all"), 3),
     (("late", "late", "a part", "all"), 5),  # Firefox, a moment after its start
     (("late", "a part", "all", "a part", "all"), 5),  # a page that changes all the time
+    (("late", "late", "late", "slowly"), 4),  # its first answer comes when there is no time for another
     (("broken",), 2),
 ])  # fmt: skip
 def test_an_app_that_does_not_answer_for_a_moment_is_asked_again(monkeypatch, before, asked):
     """Its page would be empty, or the half of its fields would be missing."""
     clock, times = [0.0], []
     everything = Live("window", Live("page", Live("Send"), Live("Name")))
-    answers = {"all": everything, "a part": Live("window", Live("page")), "late": Late(), "broken": Broken()}
+    a_part = Live("window", Live("page"))
+    answers = {"all": everything, "slowly": everything, "a part": a_part, "late": Late(), "broken": Broken()}
 
     def says(id, wanted):
         what = before[len(times)] if len(times) < len(before) else "all"
         times.append(what)
-        clock[0] += 2.0 if what == "late" else 0.03
+        clock[0] += {"late": 2.0, "slowly": 2.5}.get(what, 0.03)
         if isinstance(answers[what], Exception):
             raise answers[what]
         return answers[what]
@@ -341,6 +343,25 @@ def test_an_app_that_does_not_answer_for_a_moment_is_asked_again(monkeypatch, be
     times.clear()
     clock[0] = 0.0
     assert uia.window(1) is None and clock[0] <= uia.AWAY + 2.1
+
+
+def test_what_is_too_much_for_a_slow_pc(monkeypatch):
+    """All the parts of a long page take it longer than Windows waits. Then only what you see is read, and at once."""
+    asked = []
+
+    def says(id, wanted):
+        asked.append(wanted)
+        if wanted == "all":
+            raise Late()
+        return Live("window", Live("page"))
+
+    asks = types.SimpleNamespace(ElementFromHandleBuildCache=says)
+    com = types.SimpleNamespace(asks=asks, seen="seen", all="all", errors=(Broken,))
+    monkeypatch.setattr(uia, "_com", lambda: com)
+    monkeypatch.setattr(uia, "_node", lambda el: uia.Node(name=el.name, live=el))
+    assert uia.window(1, everything=True).name == "window" and asked == ["all", "seen"]
+    lines = types.SimpleNamespace(Length=10**6, GetElement=lambda n: Live(f"line {n}"))
+    assert len(uia._parts(types.SimpleNamespace(GetCachedChildren=lambda: lines))) == uia.MOST_PARTS
 
 
 def test_two_buttons_with_the_same_name():
@@ -365,6 +386,39 @@ def test_the_window_that_starts_any_program():
     assert not sonar._is_run(window, n("Window", "Speichern unter", (15, 480, 413, 229), field))
 
 
+def read(monkeypatch, root):
+    """The text of a window, and how it was asked for: only what can be seen, or everything."""
+    asked = []
+    monkeypatch.setattr(uia, "window", lambda id, everything=False: asked.append(everything) or root)
+    return sonar.Sonar().read(Screen("Firefox", window=api.Window(1, 7, "", "", ()))), asked
+
+
+def test_only_the_tab_that_you_see_is_read(monkeypatch):
+    """Firefox tells what is in the other ones too. But a part of your page that is scrolled away belongs to it."""
+
+    def page(text, *more, **how):
+        return n("Document", "", (0, 90, 900, 600), n("Text", text), *more, toolkit="Gecko", **how)
+
+    secret = n("Edit", "Password", (0, 0, 9, 9), n("Text", "abc"), secret=True)
+    letter = page("Dear Ann,", page("a part of it", hidden=True), secret)
+    root = n("Window", "Mail", (0, 0, 900, 700),
+             n("TitleBar", "Mail", (0, 0, 900, 30), n("Text", "of the window")),
+             n("Pane", "", (0, 90, 900, 600), page("the news", hidden=True)),
+             n("Pane", "", (0, 90, 900, 600), letter))  # fmt: skip
+    assert read(monkeypatch, root) == ("Dear Ann,\na part of it", [False, True])
+
+
+def test_a_long_page_is_read_at_once(monkeypatch):
+    """Edge and Chrome give the text of a page in one piece. To ask for its thousand parts took a slow PC 13 seconds."""
+
+    def shop(text):
+        page = n("Document", "Shop", (0, 90, 900, 600), n("Text", "part by part"), toolkit="Chrome", value=text)
+        return n("Window", "Shop", (0, 0, 900, 700), n("Pane", "", (0, 90, 900, 600), page), toolkit="Chrome")
+
+    assert read(monkeypatch, shop("all of it")) == ("all of it", [False])
+    assert read(monkeypatch, shop("")) == ("part by part", [False, True])  # it does not say it in one piece
+
+
 def test_the_start_menu_can_start_everything():
     field = n("Edit", "Search box", (112, 60, 700, 40), fixed=False, can="Value Text", toolkit="XAML")
     power = n("MenuItem", "Shut down", (700, 600, 100, 30), can="Invoke", toolkit="XAML")
@@ -374,10 +428,10 @@ def test_the_start_menu_can_start_everything():
 
 def test_an_app_of_the_store_first_shows_only_its_name():
     bar = n("Window", "Calculator", (640, 64, 188, 32), *TITLE_BAR, id="TitleBar")
-    root = n("Window", "Calculator", (87, 64, 320, 500), bar)
-    assert sonar._is_waking_up(root, frame=True)
+    root, frame = n("Window", "Calculator", (87, 64, 320, 500), bar), api.Window(1, 7, api.FRAME, "Calculator", ())
+    assert sonar._may_take(root, frame) == sonar.SHOWS_ITS_NAME
     root.parts.append(n("Window", "Calculator", (87, 64, 320, 500), n("Button", "Seven", (100, 400, 60, 50))))
-    assert not sonar._is_waking_up(root, frame=True)
+    assert not sonar._may_take(root, frame)
 
 
 def test_what_an_empty_place_to_write_is_called_is_no_text(monkeypatch):
@@ -391,12 +445,35 @@ def test_what_an_empty_place_to_write_is_called_is_no_text(monkeypatch):
     assert uia.text(chat) == "Chat with Ann"
 
 
-def test_a_browser_that_says_nothing_yet():
-    empty = n("Window", "Shop", (0, 0, 9, 9), page())
-    assert sonar._is_waking_up(empty) and not sonar._is_waking_up(
-        n("Window", "Shop", (0, 0, 9, 9), page(n("Text", "Hi")))
-    )
-    assert not sonar._is_waking_up(n("Window", "Untitled - Notepad", (130, 130, 768, 519), *NOTEPAD))
+@pytest.mark.parametrize("inside, has_a_page, waits", [
+    ([page()], True, True),  # its page is empty
+    ([n("Button", "Reload", toolkit="Chrome")], True, True),  # or is not there at all yet
+    ([page(n("Text", "Hi"))], True, False),
+    ([n("Button", "Cancel", toolkit="Chrome")], False, False),  # a question of a page, which has none itself
+    (NOTEPAD, False, False),
+])  # fmt: skip
+def test_a_browser_that_says_nothing_yet(monkeypatch, inside, has_a_page, waits):
+    monkeypatch.setattr(api, "has_a_page", lambda window: has_a_page)
+    window = api.Window(1, 7, "Chrome_WidgetWin_1", "Shop", (0, 0, 9, 9))
+    assert sonar._may_take(n("Window", "Shop", (0, 0, 9, 9), *inside), window) == (sonar.WAKES_UP if waits else 0)
+
+
+@pytest.mark.parametrize(
+    "kinds, shown, has_one",
+    [
+        (("Chrome_WidgetWin_1", "Chrome_RenderWidgetHostHWND"), True, True),
+        (("Chrome_WidgetWin_1", "Chrome_RenderWidgetHostHWND"), False, False),  # an app keeps one that you do not see
+        (("MozillaWindowClass",), True, True),
+        (("Notepad", "Edit"), True, False),
+    ],
+)
+def test_does_a_window_show_a_page(monkeypatch, kinds, shown, has_one):
+    monkeypatch.setattr(api, "kind_of", lambda window: kinds[window - 1])
+    monkeypatch.setattr(api, "user32", types.SimpleNamespace(
+        IsWindowVisible=lambda part: shown,
+        EnumChildWindows=lambda window, one, _: [one(part, 0) for part in range(window + 1, len(kinds) + 1)],
+    ))  # fmt: skip
+    assert api.has_a_page(1) == has_one
 
 
 @pytest.mark.parametrize("empty", [0, 1])
@@ -453,6 +530,70 @@ def test_where_a_value_is_on_a_slider():
     el = Element(1, "slider", "Volume", limits=(0, 100))
     assert hands._spot_of(el, (100, 50, 200, 10), 50)[:2] == (199, 54)
     assert hands._spot_of(el, (100, 50, 10, 200), 25)[:2] == (104, 199)  # high ones begin at the bottom
+
+
+@pytest.mark.parametrize("at, late, moved, asked", [
+    (0.0, 0.0, True, [20.0]),  # an app that does it at once
+    (0.0, 0.3, True, [20.0]),  # Edge says a moment later that it was scrolled
+    (90.0, 0.0, True, [100.0]),  # not further than its end
+    (100.0, 0.0, False, []),  # where it is already
+    (0.0, 99.0, False, [20.0]),  # it does not do it
+])  # fmt: skip
+def test_a_page_is_scrolled_once(monkeypatch, at, late, moved, asked):
+    """When it says so later, the wheel of the mouse was used too, and half a page went by that nobody had seen."""
+    clock, went = [0.0], []
+
+    class Way:
+        CurrentVerticallyScrollable, CurrentVerticalViewSize = True, 50.0
+        CurrentVerticalScrollPercent = property(lambda self: went[-1] if went and clock[0] >= late else at)
+        SetScrollPercent = staticmethod(lambda across, down: went.append(down))
+
+    monkeypatch.setattr(uia, "_way", lambda node, name: Way())
+    monkeypatch.setattr(uia, "time", types.SimpleNamespace(
+        monotonic=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + s)))  # fmt: skip
+    assert uia.scroll(n("Document", can="Scroll"), 0.2) == moved and went == asked
+    assert clock[0] <= uia.MOVES + 0.1
+
+
+@pytest.mark.parametrize("scrolls, wheel", [(3, 0), (25, 0), (None, 4), (99, 4)])
+def test_what_scrolls_may_be_far_above(monkeypatch, scrolls, wheel):
+    """The word in the middle of a page can lie in thirty boxes. What finds none that scrolls uses the wheel."""
+    turned, high = [], range(100)
+    pretend = {
+        (hands, "_bring_front"): lambda screen: None,
+        (uia, "thing_at"): lambda x, y: high[0],
+        (uia, "holder"): lambda part: high[part + 1],
+        (uia, "scroll"): lambda part, far: part == scrolls,
+        (api, "move"): lambda x, y: None,
+        (api, "mouse"): lambda how, data: turned.append(data),
+        (api, "scale"): lambda window: 1.0,
+        (hands.time, "sleep"): lambda seconds: None,
+    }
+    for (where, name), does in pretend.items():
+        monkeypatch.setattr(where, name, does)
+    mine = hands.WinHands({})
+    monkeypatch.setattr(mine, "wait_for_owner", lambda stopping: None)
+    mine.scroll(Screen("Mail", bounds=(0, 0, 800, 600), window=api.Window(1, 7, "", "", ())), "down")
+    assert turned == [-api.NOTCH] * wheel
+
+
+@pytest.mark.parametrize("began, ours", [(5, {50, 40, 30}), (99, {50, 40})])
+def test_the_programs_that_started_us(monkeypatch, began, ours):
+    """The number of a program that has ended is given to another one, and that one may be quit."""
+    programs = [(50, 40, "python.exe"), (40, 30, "cmd.exe"), (30, 20, "launcher.exe"), (20, 0, "Explorer.EXE")]
+    more = iter(programs)
+
+    def one(_, program):
+        p, row = program._obj, next(more, None)
+        p.pid, p.parent, p.exe = row or (0, 0, "")
+        return bool(row)
+
+    monkeypatch.setattr(api, "kernel32", types.SimpleNamespace(
+        CreateToolhelp32Snapshot=lambda *_: 1, Process32FirstW=one, Process32NextW=one, CloseHandle=lambda _: None,
+        GetConsoleWindow=lambda: None))  # fmt: skip
+    monkeypatch.setattr(api, "os", types.SimpleNamespace(getpid=lambda: 50))
+    monkeypatch.setattr(api, "_began", {50: 12, 40: 11, 30: began, 20: 1}.get)
+    assert api.we_run_in.__wrapped__() == ours
 
 
 @pytest.mark.parametrize("stopped", [False, True])

@@ -9,7 +9,7 @@ two</textarea></label>
 <div contenteditable role=textbox aria-label="Chat" aria-multiline=true id=chat></div>
 <label><input type=checkbox onchange="say('box '+this.checked)"> Remember me</label>
 <label>Size <select onchange="say('size '+this.value)"><option>Small<option>Medium<option>Large</select></label>
-<button onclick="say('sent')">Send it</button> <button onclick="say('deleted')">Delete account</button>
+<button onclick="say('answer '+confirm('Do you want all of it?'))">Ask me</button> <button onclick="say('sent')">Send it</button> <button onclick="say('deleted')">Delete account</button>
 <div role=button tabindex=0 onclick="say('div')" style="display:inline-block;border:1px solid">A div button</div>
 <a href="#there" onclick="say('link')">A link</a>
 <button aria-label="Play" onclick="this.ariaLabel=this.ariaLabel=='Play'?'Pause':'Play';say('now '+this.ariaLabel)">&#9654;</button>

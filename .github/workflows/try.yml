@@ -17,6 +17,8 @@ jobs:
           - {os: windows-11-arm, part: letters}
           - {os: windows-latest, part: firefox}
           - {os: windows-11-arm, part: firefox}
+          - {os: windows-latest, part: long}
+          - {os: windows-11-arm, part: long}
           - {os: windows-latest, part: chrome}
           - {os: windows-11-arm, part: chrome}
           - {os: windows-latest, part: claude}

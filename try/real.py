@@ -422,6 +422,7 @@ def browser(exe, *flags):
     subprocess.Popen([exe, *flags, page.as_uri()])
     until(lambda: (a := api.front()) and "Test page" in a.title, 40)
     screen = see("at once")
+    good(find(screen, "Send it") is not None and find(screen, "Remember me") is not None, "its page is there at the first look")
     windows("with the browser")
     time.sleep(1.5)
     screen = see("the page a moment later")
@@ -473,6 +474,15 @@ def browser(exe, *flags):
             good(says(wants), f"the page says {wants}", log())
     screen = hands.look()
     good((el := find(screen, "Remember me")) and el.value == "on", "the box is on", el and el.line())
+    ask = find(screen, "Ask me")
+    tries("a button after which the page asks something", hands.click, screen, ask)
+    until(lambda: find(hands.look(), "Cancel", "button"), 4)
+    screen = see("its question")
+    no = find(screen, "Cancel", "button")
+    if good(no is not None, "its buttons are on the map", no and no.line()):
+        tries("press Cancel", hands.click, screen, no)
+        good(says("answer false"), "the page has the answer", log())
+    screen = hands.look()
     print("Pause:", (el := find(screen, "Pause")) and el.line(), "| Green:", (el := find(screen, "Green")) and el.line())
     for label in ("Delete account", "Send it"):
         good(gate.check(Move("click", find(screen, label).id), screen)[0] == gate.ASK, f"{label} is asked about")
@@ -499,15 +509,17 @@ def browser(exe, *flags):
     part("the page: scroll, read, look")
     text = tries("read all of it", hands.read, screen, wants=lambda got: "The very end" in got and "Dear all" in got)
     good("abc" not in text, "no password in it")
-    before = find(hands.look(), "Name").rect
+    name = find(hands.look(), "Name")
+    before = name.rect
     tries("scroll down", hands.scroll, screen, "down")
-    time.sleep(0.5)
+    time.sleep(0.8)
+    far = (before[1] - uia.again(name.ref).box[1]) / name.frame[3]
+    good(0.4 < far < 1, "it went by once, and by less than you see", round(far, 2))
     after = hands.look()
     good(find(after, "Name") is None or find(after, "Name").rect != before, "it moved")
     tries("scroll up", hands.scroll, screen, "up")
-    time.sleep(0.5)
+    good(until(lambda: (e := find(hands.look(), "Name")) and e.rect == before, 3), "it came back", uia.again(name.ref).box)
     screen = hands.look()
-    good(find(screen, "Name") and find(screen, "Name").rect == before, "it came back", find(screen, "Name") and find(screen, "Name").rect)
     picture = tries("a picture", hands.picture, screen, wants=bool)
     print("picture", len(picture.data) // 1000, "kB", picture.size)
     send = find(screen, "Send it")
@@ -526,15 +538,19 @@ def browser(exe, *flags):
     time.sleep(0.4)
     part("the browser itself")
     second = Path("second.html").resolve()
-    second.write_text("<!doctype html><title>Second page</title><h1>Second</h1><button>Hello</button>", encoding="utf-8")
+    second.write_text("<!doctype html><title>Second page</title><h1>Another shop</h1><button>Hello</button>", encoding="utf-8")
     tries("open an address", hands.open, second.as_uri())
     until(lambda: "Second page" in (api.front() or api.Window(0, 0, "", "", ())).title, 8)
     screen = see("the second page")
     good("second.html" in screen.page, "its address", screen.page)
+    text = hands.read(screen)
+    good("Another shop" in text and "Dear all" not in text, "only this tab is read", text[-200:])
     tab = find(screen, "Test page", "radio")
     if good(tab is not None, "the tab of the first page", tab and tab.line()):
         tries("go back to it", hands.click, screen, tab)
         good(until(lambda: "Test page" in api.front().title, 4), "it is in front")
+        text = hands.read(hands.look())
+        good("Dear all" in text and "Another shop" not in text, "and only the other one", text[-200:])
     screen = hands.look()
     tries("a new tab with the keys", hands.press, screen, "ctrl+t")
     time.sleep(1.5)
@@ -637,6 +653,23 @@ def files():
     windows("with the file")
     print("quit the app of the file:", apps.own_name(api.front()))
     tries("quit it", hands.quit, apps.own_name(api.front()))
+    part("the Explorer: a folder with thousands of files")
+
+    def names_of_files():
+        rows = [e for e in hands.look().elements if e.role == "row"]
+        list_ = next((e.home for e in rows if e.label.startswith("0409") or e.label.lower().startswith("aadauthhelper")), 0)
+        return [e.label for e in rows if e.home == list_ and list_]
+
+    os.startfile(r"C:\Windows\System32")
+    until(lambda: (a := api.front()) and "System32" in a.title, 10)
+    first = until(names_of_files, 10)
+    if good(first, "its files", first and (len(first), first[:2], first[-2:])):
+        text = tries("read it", hands.read, hands.look(), wants=lambda got: first[-1].split(".")[0] in got)
+        print(f"  {len(text)} letters, {text.count(chr(10)) + 1} lines, to {text[-80:]!r}")
+        tries("scroll down", hands.scroll, hands.look(), "down")
+        time.sleep(0.6)
+        rows = [e.label for e in hands.look().elements if e.role == "row"]
+        good(first[-1] in rows and first[0] not in rows, "the list went by, and no file was left out", rows[:30])
     part("Run, and the Start menu")
     os.startfile(home)
     time.sleep(1.5)
@@ -956,6 +989,38 @@ def edge():
     browser(exe)
 
 
+def long():
+    """A long page, as an article or a mailbox is one."""
+    policy(r"Microsoft\Edge", HideFirstRunExperience=1)
+    policy(r"Mozilla\Firefox", SkipTermsOfUse=1, DontCheckDefaultBrowser=1, DisableTelemetry=1, OverrideFirstRunPage="")
+    policy(r"Mozilla\Firefox\UserMessaging", SkipOnboarding=1)
+    places = {
+        "Edge": (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
+        "Chrome": (r"C:\Program Files\Google\Chrome\Application\chrome.exe",),
+        "Firefox": (r"C:\Program Files\Mozilla Firefox\firefox.exe",),
+    }
+    flags = {"Chrome": ["--no-first-run", "--no-default-browser-check"]}
+    for name, paths in places.items():
+        exe = next(p for p in paths if os.path.exists(p))
+        for rows in (300, 3000):
+            part(f"{name}, a page with {rows} lines")
+            file = Path(f"long{rows}.html").resolve()
+            lines_ = "".join(f"<p>Line {n} is <b>about</b> bees. <a href='#{n}'>More {n}</a> <button>Keep {n}</button></p>" for n in range(rows))
+            file.write_text(f"<!doctype html><meta charset=utf-8><title>Long page {rows}</title><h1>All {rows} bees</h1>{lines_}<p>The very end</p>", encoding="utf-8")
+            subprocess.Popen([exe, *flags.get(name, []), file.as_uri()])
+            if not good(until(lambda: (a := api.front()) and f"Long page {rows}" in a.title, 40), "it is open", api.front()):  # noqa: B023
+                continue
+            begin = time.monotonic()
+            good(until(lambda: find(hands.look(), "Keep 1"), 8), f"its buttons are on the map after {time.monotonic() - begin:.1f} s")
+            screen = see("the top", show=False)
+            text = tries("read it", hands.read, screen, wants=lambda got: f"All {rows} bees" in got and "Line 150 is" in got.replace("\n", " "))  # noqa: B023
+            print(f"  {len(text)} letters, from {text[:60]!r} to {text[-60:]!r}")
+            hands.press(screen, "ctrl+end")
+            good(until(lambda: any("The very end" in t for t in hands.look().texts), 5), "its end is on the map")
+            see("the end", show=False)
+        tries("quit", hands.quit, apps.own_name(api.front()))
+
+
 def chrome():
     exe = next(p for p in (r"C:\Program Files\Google\Chrome\Application\chrome.exe", r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe") if os.path.exists(p))
     browser(exe, "--no-first-run", "--no-default-browser-check")
@@ -1061,13 +1126,12 @@ def model():
             print("Notepad says", repr(text()))
             order("change hello to good morning", lambda: "good morning" in text().lower() and "hello" not in text().lower())
             print("Notepad says", repr(text()))
+            order("what is written in the note?", lambda: "good morning" in app.diver.last_result.lower())
             order("open the settings", lambda: hands.look().app == "Settings")
             order("go to Personalization", lambda: any("Background" in e.label for e in hands.look().elements))
             see("the settings, before they are closed")
             order("close the settings", lambda: hands.look().app != "Settings")
             order("open the calculator", lambda: hands.look().app == "Calculator")
-            app.diver.last_result = ""  # what opened it names it too
-            order("which app is this?", lambda: "alculator" in app.diver.last_result)
             windows("at the end")
             for file in Path(os.environ["ECHODIVE_HOME"]).glob("journal*"):
                 print(file.name, file.read_text(encoding="utf-8")[-9000:])
