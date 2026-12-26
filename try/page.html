@@ -27,5 +27,7 @@ seek.ariaValueText=Math.floor(at/60)+' minutes '+Math.floor(at%60)+' seconds of 
 seek.onclick=e=>{at=Math.round((e.clientX-seek.getBoundingClientRect().left)/300*634);show();say('seek '+at)}
 seek.onkeydown=e=>{const d={ArrowRight:5,ArrowLeft:-5}[e.key];if(d){at=Math.max(0,Math.min(634,at+d));show()}}
 show()
-if(location.search)document.querySelector('#n').oninput=e=>document.title='Test page '+[...e.target.value].length
+if(location.search=='?clicks'){let n=0;for(const k of ['mousedown','mouseup','click'])addEventListener(k,e=>{if(k=='mousedown')n++
+document.title='Test page '+n+' '+k+' '+e.target.tagName},true)}
+if(location.search=='?count')document.querySelector('#n').oninput=e=>document.title='Test page '+[...e.target.value].length
 </script>

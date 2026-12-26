@@ -801,6 +801,85 @@ def bar():
     print(brain.prompts[0][:1500] if brain.prompts else "none")
 
 
+def clicks():
+    """How many clicks of the mouse get lost, and what was there when one did. The page counts them in its title."""
+    from echodive.win.sonar import under
+
+    root = os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")
+    exe = next(p for p in (rf"{root}\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p))
+    policy(r"Microsoft\Edge", HideFirstRunExperience=1)
+    subprocess.Popen([exe, (Path(__file__).parent / "page.html").resolve().as_uri() + "?clicks"])
+    until(lambda: (a := api.front()) and "Test page" in a.title, 40)
+    hands.look()
+    time.sleep(3)
+    see("the page")
+    events, real = [], api.mouse
+
+    def mouse(how, data=0):
+        at = api.pointer()
+        over = api.window_at(*at)
+        events.append((round((time.perf_counter() - start) * 1000), how, at, over and api.kind_of(over), over and api.owner_of(over)))
+        real(how, data)
+
+    api.mouse = mouse
+    downs = lambda: int((re.findall(r"Test page (\d+)", api.front().title) or ["0"])[0])  # noqa: E731
+
+    def many(what, name, before, count=25):
+        lost, took, unopened = 0, [], 0
+        for n in range(count):
+            if not (api.front() and "Test page" in api.front().title):
+                windows(f"{what} {n}: another window is in front")
+                time.sleep(1)
+            screen = hands.look()
+            if before == "link":
+                hands.click(screen, find(screen, "A link"))
+                time.sleep(0.05)
+                screen = hands.look()
+            elif before == "typed":
+                hands.type(screen, find(screen, "Name"), "a")
+                screen = hands.look()
+            elif before == "scrolled":
+                hands.scroll(screen, "down")
+                hands.scroll(hands.look(), "up")
+                screen = hands.look()
+            el, had = find(screen, name), downs()
+            nonlocal_start()
+            events.clear()
+            hands.click(screen, el)
+            end = time.monotonic() + 1.2
+            while downs() == had and time.monotonic() < end:
+                time.sleep(0.005)
+            arrived = downs() != had
+            took.append((time.perf_counter() - start) * 1000)
+            if name == "Size":
+                time.sleep(0.25)
+                opened = find(hands.look(), "Large") is not None
+                unopened += arrived and not opened
+            if not arrived:
+                lost += 1
+                print(f"   {what} {n} LOST. title {api.front().title!r}, the pointer {api.pointer()}, the box {el.rect}, "
+                      f"free {under(el, screen, el.rect)}\n      events {events}\n      above {api.above(api.front())}")
+                shot(f"lost-{what}-{n}")
+                windows("when it was lost")
+            if name == "Size":
+                hands.press(hands.look(), "escape")
+                time.sleep(0.1)
+        good(not lost and not unopened, f"{what}: {count - lost} of {count} clicks arrived, {unopened} lists did not open, "
+                                        f"{sorted(took)[len(took) // 2]:.0f} ms each")  # fmt: skip
+
+    def nonlocal_start():
+        nonlocal start
+        start = time.perf_counter()
+
+    start = 0.0
+    many("list after a link", "Size", "link")
+    many("list after typing", "Size", "typed")
+    many("list after scrolling", "Size", "scrolled", 15)
+    many("field after a link", "Find", "link")
+    many("list alone", "Size", "")
+    many("text alone", "Volume", "", 15)
+
+
 def edge():
     root = os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")
     exe = next(p for p in (rf"{root}\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p))
@@ -937,7 +1016,7 @@ def bat():
 
 
 if __name__ == "__main__":
-    faulthandler.dump_traceback_later(840 if sys.argv[1] == "model" else 280, exit=True, file=sys.stdout)
+    faulthandler.dump_traceback_later(840 if sys.argv[1] == "model" else 340 if sys.argv[1] == "clicks" else 280, exit=True, file=sys.stdout)
     uia.start()
     windows("at the start")
     no_first_start()
