@@ -18,7 +18,7 @@ from ..core.text import clean
 from ..core.words import nearest, number, only_place, same_words, value_of
 from . import api, apps, eyes, keys, uia
 from .computer import language_name
-from .sonar import DIALOG, SO_MUCH_MEMORY, WEB, Sonar, name_of, shown, under
+from .sonar import ASKS, DIALOG, SO_MUCH_MEMORY, WEB, Sonar, name_of, shown, under
 
 APP_OPENS, APP_DRAWS, PAGE_DRAWS = 15.0, 0.4, 1.0  # seconds. The first time after a start, a PC needs long
 APP_QUITS = {"open": 5.0, "asks": 1.0, "closed": 0.5}  # seconds after which an app that was closed will not do more
@@ -27,6 +27,7 @@ CHANGES, AFTER_A_CHANGE = 0.4, 0.06  # how long to wait for a window to answer a
 SLIDES, STEPS = 0.7, 40  # seconds that a slider may need to say its new value, and the most small steps to it
 SCROLLS, A_NOTCH = 0.7, 100  # the part of a list that goes by in one scroll, and pixels for one step of the wheel
 DEEP = 40  # things inside each other, from a word on a page to what scrolls it
+A_FEW = 8  # and from the button of a question to the box of it
 AT_ONCE = 16  # letters that are typed together
 MOST_MARKED = 2000  # characters of the words that you marked
 SILENCE = 60  # seconds without an answer to a question. That is a no
@@ -40,7 +41,7 @@ class WinHands:
     def __init__(self, cfg, halo=None):
         self.cfg, self.halo = cfg, halo
         self.sonar = Sonar()
-        self.drawn = self.answered = 0.0
+        self.drawn = self.answered = self.looked = 0.0
         self.card = None  # where the app shows its questions
         self.before = None  # signs of the window just before the last press
         self.stopping = threading.Event()  # that of the move under way
@@ -50,7 +51,8 @@ class WinHands:
     # eyes
     def look(self):
         time.sleep(max(0.0, self.drawn - time.monotonic()))  # what just opened is not readable at once
-        return self.sonar.look()
+        screen, self.looked = self.sonar.look(), time.monotonic()
+        return screen
 
     def picture(self, screen):
         """What this window looks like now, or None."""
@@ -187,6 +189,8 @@ class WinHands:
         box = self._point_at(el)
         self.marked, self.clicked = False, el.ref
         self.before = self.signs()
+        if _is_an_answer(el):  # Chrome ignores a press in the first moment, so that nobody agrees by accident
+            time.sleep(max(0.0, self.looked + api.user32.GetDoubleClickTime() / 1000 + 0.05 - time.monotonic()))
         if (way := _by_itself(el, how)) and (pressed := uia.press(el.ref, way)):
             self._pressed()
             return pressed
@@ -578,6 +582,18 @@ def _start(name, target):
 def _lasting(name):
     """The name of a tab without the memory that it uses, which changes all the time."""
     return SO_MUCH_MEMORY.sub("", name)
+
+
+def _is_an_answer(el):
+    """Is it in a box in which Chrome, or an app that is made of it, asks something?"""
+    node = el.ref
+    for _ in range(A_FEW):
+        if node is None or node.toolkit != "Chrome":
+            return False
+        if node.aria in ASKS:
+            return True
+        node = uia.holder(node)
+    return False
 
 
 def _by_itself(el, how="click"):

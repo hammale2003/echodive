@@ -70,6 +70,7 @@ user32 = _Dll(
     GetAsyncKeyState=(w.SHORT, ctypes.c_int),
     GetClassNameW=(ctypes.c_int, w.HWND, w.LPWSTR, ctypes.c_int),
     GetCursorPos=(w.BOOL, POINTER(w.POINT)),
+    GetDoubleClickTime=(w.UINT,),
     GetDpiForWindow=(w.UINT, w.HWND),
     GetForegroundWindow=(w.HWND,),
     GetGUIThreadInfo=(w.BOOL, w.DWORD, POINTER(_Focus)),
@@ -135,7 +136,8 @@ version = _Dll(
 
 FRAME, INSIDE = "ApplicationFrameWindow", "Windows.UI.Core.CoreWindow"  # an app of the Store, and what it draws in it
 DESKTOP = ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd")  # the desktop and the taskbar
-PAGES = ("Chrome_RenderWidgetHostHWND", "MozillaWindowClass")  # where a page is shown, or what an app makes of one
+FIREFOX = "MozillaWindowClass"  # and Thunderbird
+PAGES = ("Chrome_RenderWidgetHostHWND", FIREFOX)  # where a page is shown, or what an app makes of one
 UNSEEN = (*DESKTOP, "DummyDWMListenerWindow", "EdgeUiInputTopWndClass", "PseudoConsoleWindow", "WindowsDashboard",
           "tooltips_class32", "TaskListThumbnailWnd", "ForegroundStaging")  # fmt: skip
 ON_TOP, ASIDE = 0x8, 0x80 | 0x8000000 | 0x20  # styles: above all others, and a tool, a list or a drawing on the screen

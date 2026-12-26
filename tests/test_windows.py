@@ -386,11 +386,11 @@ def test_the_window_that_starts_any_program():
     assert not sonar._is_run(window, n("Window", "Speichern unter", (15, 480, 413, 229), field))
 
 
-def read(monkeypatch, root):
+def read(monkeypatch, root, title="", kind=api.FIREFOX):
     """The text of a window, and how it was asked for: only what can be seen, or everything."""
     asked = []
     monkeypatch.setattr(uia, "window", lambda id, everything=False: asked.append(everything) or root)
-    return sonar.Sonar().read(Screen("Firefox", window=api.Window(1, 7, "", "", ()))), asked
+    return sonar.Sonar().read(Screen("Browser", window=api.Window(1, 7, kind, title, ()))), asked
 
 
 def test_only_the_tab_that_you_see_is_read(monkeypatch):
@@ -408,6 +408,31 @@ def test_only_the_tab_that_you_see_is_read(monkeypatch):
     assert read(monkeypatch, root) == ("Dear Ann,\na part of it", [False, True])
 
 
+ALL, LEFT, RIGHT = (0, 90, 900, 600), (0, 90, 450, 600), (450, 90, 450, 600)
+
+
+@pytest.mark.parametrize("title, tabs, there", [
+    ("Mail — Firefox", {"News": ALL, "Mail": ALL}, ["Mail"]),
+    ("Mail (2) — Firefox", {"Mail (2)": ALL, "Mail": ALL}, ["Mail (2)"]),
+    ("Mail — Firefox", {"News": LEFT, "Mail": RIGHT}, ["News", "Mail"]),  # two pages side by side
+    ("Firefox", {"News": ALL, "Mail": ALL}, ["News", "Mail"]),  # nobody knows which one it is
+    ("Mail — Firefox", {"": ALL, "Mail": ALL}, ["Mail"]),
+    ("shop.example — Firefox", {"News": ALL, "": ALL}, [""]),  # a page without a title
+])  # fmt: skip
+def test_the_tab_that_you_have_just_left(monkeypatch, title, tabs, there):
+    """Firefox still counts it as seen for a third of a second, and its buttons were on the map beside the new ones."""
+
+    def window(id=1, everything=False):
+        pages = [n("Document", name, box, n("Text", f"in {name}", box), n("Button", f"of {name}", box, can="Invoke"),
+                   toolkit="Gecko") for name, box in tabs.items()]  # fmt: skip
+        return n("Window", title, (0, 0, 900, 700), *(n("Pane", "", page.box, page) for page in pages))
+
+    assert read(monkeypatch, window(), title)[0].split("\n") == [f"in {name}".strip() for name in there]
+    monkeypatch.setattr(uia, "window", window)
+    root = sonar.Sonar()._read(api.Window(1, 7, api.FIREFOX, title, (0, 0, 900, 700)))
+    assert lines(seen(root, app="Firefox", bounds=(0, 0, 900, 700))) == [f"button of {name}".strip() for name in there]
+
+
 def test_a_long_page_is_read_at_once(monkeypatch):
     """Edge and Chrome give the text of a page in one piece. To ask for its thousand parts took a slow PC 13 seconds."""
 
@@ -415,8 +440,12 @@ def test_a_long_page_is_read_at_once(monkeypatch):
         page = n("Document", "Shop", (0, 90, 900, 600), n("Text", "part by part"), toolkit="Chrome", value=text)
         return n("Window", "Shop", (0, 0, 900, 700), n("Pane", "", (0, 90, 900, 600), page), toolkit="Chrome")
 
-    assert read(monkeypatch, shop("all of it")) == ("all of it", [False])
-    assert read(monkeypatch, shop("")) == ("part by part", [False, True])  # it does not say it in one piece
+    chrome = "Chrome_WidgetWin_1"
+    assert read(monkeypatch, shop("all of it"), kind=chrome) == ("all of it", [False])
+    assert read(monkeypatch, shop(""), kind=chrome) == (
+        "part by part",
+        [False, True],
+    )  # it does not say it in one piece
 
 
 def test_the_start_menu_can_start_everything():
@@ -449,7 +478,8 @@ def test_what_an_empty_place_to_write_is_called_is_no_text(monkeypatch):
     ([page()], True, True),  # its page is empty
     ([n("Button", "Reload", toolkit="Chrome")], True, True),  # or is not there at all yet
     ([page(n("Text", "Hi"))], True, False),
-    ([n("Button", "Cancel", toolkit="Chrome")], False, False),  # a question of a page, which has none itself
+    ([n("Button", "Small", toolkit="Chrome")], False, False),  # a small window of a browser, without a page
+    ([n("Window", "Says", (0, 0, 9, 9), n("Button", "Cancel"), aria="dialog", toolkit="Chrome")], True, False),
     (NOTEPAD, False, False),
 ])  # fmt: skip
 def test_a_browser_that_says_nothing_yet(monkeypatch, inside, has_a_page, waits):
@@ -458,12 +488,33 @@ def test_a_browser_that_says_nothing_yet(monkeypatch, inside, has_a_page, waits)
     assert sonar._may_take(n("Window", "Shop", (0, 0, 9, 9), *inside), window) == (sonar.WAKES_UP if waits else 0)
 
 
+def test_an_empty_page_is_waited_for_once(monkeypatch):
+    """One that stays empty must not cost three seconds at each look. But the next page gets its time again."""
+    clock, full_at = [0.0], [0.0]
+    edge = api.Window(1, 7, "Chrome_WidgetWin_1", "Shop", (0, 0, 900, 700))
+    for part, does in {
+        (uia, "window"): lambda id, everything=False: n(
+            "Window", "Shop", edge.box, page(*([n("Text", "Hi")] if clock[0] >= full_at[0] else []))
+        ),
+        (sonar, "time"): types.SimpleNamespace(
+            monotonic=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + s)
+        ),
+    }.items():
+        monkeypatch.setattr(*part, does)
+    mine, took = sonar.Sonar(), []
+    for empty_for in (99, 99, 0, 1, 99):
+        start, full_at[0] = clock[0], clock[0] + empty_for
+        assert mine._read(edge)
+        took.append(clock[0] - start)
+    assert took == pytest.approx([sonar.WAKES_UP, 0, 0, 1, sonar.WAKES_UP], abs=0.11)
+
+
 @pytest.mark.parametrize(
     "kinds, shown, has_one",
     [
         (("Chrome_WidgetWin_1", "Chrome_RenderWidgetHostHWND"), True, True),
         (("Chrome_WidgetWin_1", "Chrome_RenderWidgetHostHWND"), False, False),  # an app keeps one that you do not see
-        (("MozillaWindowClass",), True, True),
+        ((api.FIREFOX,), True, True),
         (("Notepad", "Edit"), True, False),
     ],
 )
@@ -524,6 +575,35 @@ def element(role, *can, toolkit="", **more):
 ])  # fmt: skip
 def test_the_way_in_which_an_app_presses_it(el, how, way):
     assert hands._by_itself(el, how) == way
+
+
+@pytest.mark.parametrize("box, toolkit, thought, waits", [
+    ("dialog", "Chrome", 0.1, 0.45),  # half a second, and a little more
+    ("alertdialog", "Chrome", 2.0, 0.0),  # the brain needed longer than that
+    ("dialog", "Gecko", 0.1, 0.0),  # Firefox takes an answer at once
+    ("region", "Chrome", 0.1, 0.0),  # a button of the page
+    ("dialog", "Win32", 0.1, 0.0),  # Windows takes an answer at once
+])  # fmt: skip
+def test_the_first_moment_of_a_question_in_a_browser(monkeypatch, box, toolkit, thought, waits):
+    """Chrome ignores a press then, without a word, so that nobody agrees by accident."""
+    clock, pressed = [0.0], []
+    held_by = [n("Pane", "", aria="region", toolkit=toolkit), n("Window", "Says", aria=box, toolkit=toolkit), None]
+    for part, does in {
+        (uia, "holder"): lambda node: held_by.pop(0),
+        (uia, "press"): lambda node, way: pressed.append(clock[0]) or True,
+        (hands, "_bring_front"): lambda screen: None, (hands.WinHands, "_point_at"): lambda self, el: el.rect,
+        (hands.WinHands, "signs"): lambda self: None, (hands.WinHands, "_pressed"): lambda self: None,
+        (api, "user32"): types.SimpleNamespace(GetDoubleClickTime=lambda: 500),
+        (hands, "time"): types.SimpleNamespace(
+            monotonic=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + s)
+        ),
+    }.items():  # fmt: skip
+        monkeypatch.setattr(*part, does)
+    mine, no = hands.WinHands({}), element("button", "Invoke", toolkit=toolkit)
+    mine.sonar = types.SimpleNamespace(look=lambda: Screen("Shop", elements=[no]))
+    screen = mine.look()
+    clock[0] += thought
+    assert mine.click(screen, no) and pressed == [pytest.approx(thought + waits)]
 
 
 def test_where_a_value_is_on_a_slider():

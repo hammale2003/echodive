@@ -25,6 +25,7 @@ HOLDERS = ("List", "Tree", "Table", "DataGrid", "Tab", "ToolBar", "AppBar", "Men
 SKIPPED = ("ScrollBar", "Thumb", "Separator", "ToolTip")
 WHOLE = ("Button", "Hyperlink", "CheckBox", "RadioButton", "Edit", "Slider")  # what is in them is their own label
 WEB = ("Chrome", "Gecko")  # what draws a page, in a browser and in many apps that are made of one
+ASKS = ("dialog", "alertdialog")  # what a box is there that asks something
 DIALOG = "#32770"  # a question or a small window of Windows itself
 OF_THE_WINDOW = {
     "Close": CLOSE_WINDOW, "Minimize": "minimize window", "Minimize-Restore": "minimize window",
@@ -34,7 +35,7 @@ IN_THE_CORNER = ("Close", "Maximize", "Minimize")  # of a window that draws thes
 MAX_ELEMENTS, MAX_TEXTS, MAX_NODES, MAX_SECONDS = 160, 60, 2500, 1.2
 MOST_READ, READ_SECONDS = 12000, 2.0  # characters of a page that is read as a whole, and how long that may take
 LABELLED = ("Edit", "Spinner", "ComboBox", "CheckBox", "RadioButton", "Slider")  # what has its name beside it
-WAKES_UP = 3.0  # seconds that a browser may need to describe its page, the first time that somebody asks
+WAKES_UP = 3.0  # seconds that a browser may need to describe a page, the first time that somebody asks
 SHOWS_ITS_NAME = 4.0  # and that an app of the Store may only show its name when it starts
 OPENS = 0.3  # and that a menu may be empty
 NEAR = 12  # pixels, from the edge of a window to its close button
@@ -65,7 +66,7 @@ class Around:
 
 class Sonar:
     def __init__(self):
-        self.woken = set()
+        self.silent = set()  # windows that had their time and still said nothing
 
     def look(self):
         window = api.front()
@@ -91,30 +92,29 @@ class Sonar:
         return screen
 
     def _read(self, window, menu=False):
-        """All that can be seen in it. A browser only describes its page when somebody asks, and then needs a moment.
+        """All that can be seen in it. A browser only describes a page when somebody asks, and then needs a moment.
         A `menu` above it has no page, so there only the first entry is waited for."""
-        root, start = uia.window(window.id), time.monotonic()
-        while root and window.id not in self.woken and time.monotonic() - start < _may_take(root, window, menu):
+        root, start = _seen_in(window), time.monotonic()
+        while root and (most := _may_take(root, window, menu)):
+            if window.id in self.silent or time.monotonic() - start >= most:
+                self.silent.add(window.id)  # nobody waits for it again, until it says something
+                return root
             time.sleep(0.1)
-            root = uia.window(window.id) or root
-        self.woken.add(window.id)
+            root = _seen_in(window) or root
+        self.silent.discard(window.id)
         return root
 
     def read(self, screen):
         """All the text of the window, also what is scrolled away: a long mail, a page, a document."""
-        root = uia.window(screen.window.id) if screen.window else None
+        root = _seen_in(screen.window) if screen.window else None
         page = _page_of(root) if root else None
         if root and not (page and page.toolkit == "Chrome" and uia.text(page, 9)):  # that gives all of it at once
-            root = uia.window(screen.window.id, everything=True) or root
-        ahead, seen, parts, end = [(root, False)] if root else [], 0, [], time.monotonic() + READ_SECONDS
+            root = _seen_in(screen.window, everything=True) or root
+        ahead, seen, parts, end = [root] if root else [], 0, [], time.monotonic() + READ_SECONDS
         while ahead and seen < MAX_NODES and sum(map(len, parts)) < MOST_READ and time.monotonic() < end:
-            (node, on_a_page), seen = ahead.pop(), seen + 1
+            node, seen = ahead.pop(), seen + 1
             if node.secret or node.kind in SKIPPED or node.kind == "TitleBar":
                 continue
-            if is_page(node):
-                if node.hidden and not on_a_page:
-                    continue  # Firefox also tells what is in your other tabs
-                on_a_page = True
             if node.kind in ROWS and node.toolkit == "DirectUI":  # a file, with its date and its size
                 text, whole = " | ".join(clean(part.value, 120) for part in node.parts if part.kind == "Edit"), True
             else:  # Firefox gives a page without its new lines, so there it is read piece by piece
@@ -123,7 +123,7 @@ class Sonar:
             if text.strip():
                 parts.append(text.strip())
             if not (whole and text.strip()):
-                ahead.extend((part, on_a_page) for part in reversed(node.parts))
+                ahead.extend(reversed(node.parts))
         return re.sub(r"[ \t]*\n\s*\n\s*", "\n\n", "\n".join(parts))[:MOST_READ]
 
 
@@ -147,9 +147,11 @@ def _may_take(root, window, menu=False):
         return 0 if root.parts else OPENS
     if window.kind == api.FRAME:  # Windows draws that around an app of the Store, which comes a moment later
         return 0 if any(part.parts for part in root.parts if part.id != "TitleBar") else SHOWS_ITS_NAME
-    page = _page_of(root)
-    nothing_yet = not page.parts if page else api.has_a_page(window.id)
-    return WAKES_UP if nothing_yet else 0
+    if page := _page_of(root):
+        return 0 if page.parts else WAKES_UP
+    if any(node.aria in ASKS for node in _all_in(root)):
+        return 0  # behind its question, Chrome does not tell the page
+    return WAKES_UP if api.has_a_page(window.id) else 0
 
 
 def _all_in(root):
@@ -159,6 +161,23 @@ def _all_in(root):
         yield queue[seen]
         queue.extend(queue[seen].parts)
         seen += 1
+
+
+def _seen_in(window, everything=False):
+    """What is in a window, without the tabs behind the one that you see. Firefox tells what is in those too. The one
+    that you have just left even counts as seen for a third of a second, at the same place as the new one, but the
+    window already has the name of the page in front."""
+    root = uia.window(window.id, everything=everything)
+    pages, ahead = [], [root] if root and window.kind == api.FIREFOX else []
+    for node in ahead:
+        pages.extend((node, part) for part in node.parts if part.kind == "Document")
+        ahead.extend(part for part in node.parts if part.kind != "Document")
+    named = [page for _, page in pages if not page.hidden and window.title.startswith(page.name)]
+    front = max(named, key=lambda page: len(page.name), default=None)
+    for around, page in pages:
+        if page.hidden or front and page.name != front.name and page.box == front.box:
+            around.inside = [part for part in around.parts if part is not page]
+    return root
 
 
 def _page_of(root):

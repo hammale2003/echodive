@@ -4,6 +4,8 @@
 
 - New: a first version for Windows. You write your orders in a small bar at the bottom of the screen, and it does them in
   the window in front. No voice yet. [What works, and what was tested](docs/windows.md).
+- Fixed: after it closed a window for you, the small model could go on, and press or write something in the window behind
+  it. That one is left alone now.
 - Changed: a new README with a logo and an animation, and a [guide](docs/guide.md) with all the details.
 
 ## 0.15.1

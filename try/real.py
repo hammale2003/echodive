@@ -543,13 +543,16 @@ def browser(exe, *flags):
     until(lambda: "Second page" in (api.front() or api.Window(0, 0, "", "", ())).title, 8)
     screen = see("the second page")
     good("second.html" in screen.page, "its address", screen.page)
+    good(find(screen, "Hello") is not None and find(screen, "Send it") is None, "only its buttons are on the map")
     text = hands.read(screen)
     good("Another shop" in text and "Dear all" not in text, "only this tab is read", text[-200:])
     tab = find(screen, "Test page", "radio")
     if good(tab is not None, "the tab of the first page", tab and tab.line()):
         tries("go back to it", hands.click, screen, tab)
         good(until(lambda: "Test page" in api.front().title, 4), "it is in front")
-        text = hands.read(hands.look())
+        screen = hands.look()  # at once: Firefox still says that you see both
+        good(find(screen, "Send it") is not None and find(screen, "Hello") is None, "only its buttons are there again")
+        text = hands.read(screen)
         good("Dear all" in text and "Another shop" not in text, "and only the other one", text[-200:])
     screen = hands.look()
     tries("a new tab with the keys", hands.press, screen, "ctrl+t")

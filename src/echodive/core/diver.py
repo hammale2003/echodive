@@ -1754,13 +1754,15 @@ class Dive:
                 if self.d.chooser.opposite(said, el):
                     self.reached_goal = True
                     return self._tell(ALREADY.format(short(el.label, 40)))
-            known, wrote, self.reached_goal = screen.keys(), len(self.texts), False
+            before, known, wrote, self.reached_goal = screen, screen.keys(), len(self.texts), False
             done = self._press(Move("click", el.id), guess)
             if not self.reached_goal or len(self.texts) > wrote or self.hurried or self.saw_nothing:
                 return done
             if self.opened and (written := self._fill_the_new_form()):
                 return written  # "add bread to my list" opened the list
             result, screen = done, self._when_it_is_there()
+            if self._was_behind(el.label, before):
+                break
             new = [e for e in screen.elements if (e.role, e.label) not in known and e.role not in (*FIELDS, "slider")]
             whole_page = len(new) > MOST_NEW
             if whole_page:
@@ -2493,12 +2495,16 @@ class Dive:
         screen, known = self.d.screen, before.keys()
         verb, label, _ = (self.route and read_step(self.route[-1])) or ("", "", "")
         opened = [e for e in screen.elements if e.role in FIELDS and (e.role, e.label) not in known]
-        if verb == "click" and opened:
+        if verb == "click" and opened and not self._was_behind(label, before):
             self.form, self.opened = {(e.role, e.label) for e in opened}, True
             self.empty_form = not any(e.value and not nothing_written(e) for e in opened)
             if self.empty_form:  # an empty form: for one turn, only offer what is in it
                 self.not_now = {f"click {e.id}" for e in screen.elements if (e.role, e.label) in known}
             self.tried |= {(self._here(), f"click {e.id}") for e in screen.elements if e.label == label}
+
+    def _was_behind(self, pressed, before):
+        """Is what you see now only what was behind a window that was closed? You did not speak of that."""
+        return pressed == CLOSE_WINDOW and self.d.screen.app != before.app
 
     def _judge(self, brain, news):
         """Ask one small question after each change: is it done? Small models do the right thing and

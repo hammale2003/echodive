@@ -500,6 +500,36 @@ def test_a_video_as_the_way_there_does_not_open_another_one(small):
     assert [what[0] for what in d.hands.did] == ["click"] and "Video 2" in d.hands.did[0][1]
 
 
+@pytest.mark.parametrize("button, then, presses, written", [
+    ("close window", "Notes", 1, ""),  # what was behind it has a button "New Note", and nobody spoke of that
+    ("close window", "Mail", 1, ""),  # or an empty letter
+    ("close window", "", 2, ""),  # but the same app may ask something first
+    ("Contact", "Mail", 1, "late"),  # and other buttons do open something in another app
+])  # fmt: skip
+def test_what_was_behind_a_window_that_is_closed_is_left_alone(small, monkeypatch, button, then, presses, written):
+    said = "close the settings" if button == "close window" else "write that it is late"
+    changes = {(FILL, said): "A changes\nB late\nC late", (TEXT, said): "late"}
+    d = small("System Settings", ways={said: [button, "New Note", "Appearance"]}, changes=changes)
+    d.hands.mail = letter = {"To": "", "Subject": "", "Message body": ""}
+    look, click, pressed = d.hands.look, d.hands.click, []
+
+    def shown():
+        screen = look()
+        if screen.app == "System Settings" and not pressed:
+            screen.elements = [Element(99, "button", button)]
+        return screen
+
+    def press(screen, el, how="click"):
+        pressed.append(el.label)
+        d.hands.app = then or d.hands.app
+        return click(screen, el, how)
+
+    monkeypatch.setattr(d.hands, "look", shown)
+    monkeypatch.setattr(d.hands, "click", press)
+    d.dive(said)
+    assert pressed == [button, "Appearance"][:presses] and letter["Message body"] == written
+
+
 # without the file with sentences
 def test_an_app_or_a_site_of_the_plan_needs_no_known_sentence(small, monkeypatch):
     monkeypatch.setattr("echodive.core.phrases._SAY", [])
