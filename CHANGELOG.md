@@ -2,6 +2,8 @@
 
 ## Not released yet
 
+- Fixed: a text that was added after a correction landed behind the corrected words, in the middle of the text. Now it
+  goes on where you were writing, also above a signature. When you put the cursor somewhere else meanwhile, it goes there.
 - Changed: a new README with a logo and an animation, and a [guide](docs/guide.md) with all the details.
 
 ## 0.15.1
